@@ -12,6 +12,14 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   check          Validate supported metadata and grants
   snapshot --output NEW.json
   diff --from DIR|FILE --to DIR|FILE [--fail-on new-grant,ffi,unknown]
+  submit --objects DIR --rev SHA --owner ID --repo ORG/PROJECT --output NEW
+  validate --submission FILE --objects DIR [--index FILE]
+  index --approve --submission FILE --objects DIR (--initial | --index FILE) --output NEW
+  history --index FILE
+  yank --index FILE --release NAME@VERSION --reason SLUG --output NEW
+  fetch --index FILE --release NAME@VERSION --cache DIR --objects DIR
+  install --index FILE --release NAME@VERSION --cache DIR --output NEW
+  evict --index FILE --release NAME@VERSION --cache DIR
   config         Show effective settings
   doctor         Probe trusted Blood 0.0.23 (BPM_BLOOD absolute path)
   init NEW       Create a package using the same compiler
@@ -20,6 +28,7 @@ Offline by default. Only doctor and init run Blood. No code runs during inspecti
 """
 
 struct Options {
+    flags: Map<str,str> = Map.new()
     cmd: str = ""
     arg: str = ""
     base: str = "."
@@ -31,6 +40,12 @@ struct Options {
 }
 
 fn options(args: Vec<str>) -> Options fails { Bad } {
+    for a in args {
+        if a == "--help" || a == "-h" { return Options { cmd: "help" } }
+        if a == "--json" || a == "--offline" { continue }
+        if circulationVerb(a) { return circulationOptions(args,a)? }
+        break
+    }
     let o = Options {}
     let i: u64 = 0
     let seen: Vec<str> = []
@@ -127,4 +142,44 @@ fn review(o: Options, g: Graph, mut report: Report) -> str {
         report.lines.push(describe(f))
     }
     ""
+}
+
+fn circulationVerb(cmd: str) -> bool {
+    "submit validate index history yank fetch install evict".split(" ").contains(cmd)
+}
+
+fn circulationOptions(args: Vec<str>, cmd: str) -> Options fails { Bad } {
+    let required = match cmd {
+        "submit" => "--objects --rev --owner --repo --output",
+        "validate" => "--submission --objects",
+        "index" => "--approve --submission --objects --output",
+        "history" => "--index",
+        "yank" => "--index --release --reason --output",
+        "fetch" => "--index --release --cache --objects",
+        "install" => "--index --release --cache --output",
+        _ => "--index --release --cache",
+    }
+    let keys = required.split(" ")
+    let result = Options { cmd: cmd.clone() }
+    let started = false
+    let i: u64 = 0
+    while i < args.len() {
+        let k = args[i].clone()
+        i += 1
+        if k == "--json" || k == "--offline" { continue }
+        if k == "--help" || k == "-h" { return Options { cmd: "help" } }
+        if !started && k == cmd { started = true; continue }
+        let optional = (cmd == "index" && (k == "--initial" || k == "--index")) ||
+            (cmd == "validate" && k == "--index")
+        if (!keys.contains(k) && !optional) || result.flags.contains(k) { fail Bad { offset: i } }
+        if k == "--approve" || k == "--initial" { result.flags.insert(k.clone(),"yes"); continue }
+        if i == args.len() || args[i] == "" || args[i].starts_with("-") { fail Bad { offset: i } }
+        result.flags.insert(k.clone(),args[i].clone())
+        i += 1
+    }
+    for k in keys { if !result.flags.contains(k) { fail Bad { offset: i } } }
+    if cmd == "index" && result.flags.contains("--initial") == result.flags.contains("--index") {
+        fail Bad { offset: i }
+    }
+    result
 }

@@ -1,0 +1,63 @@
+namespace bpm
+
+fn sampleSource() -> SourceTree {
+    SourceTree { files: [
+        SourceFile { name: "package.blood", text: "Package { name: \"pulsekit\", version: \"1.0.0\", caps: [] }\n" },
+        SourceFile { name: "pulsekit.blood", text: "namespace pulsekit\n\npub fn twice(value: u64) -> u64 { value * 2 }\n\ntest \"small value\" { assert twice(4) == 8 }\n" },
+    ] }
+}
+
+fn sampleRelease() -> Release fails { Refusal } {
+    identify(sampleSource(),"ducks","ducks/pulsekit","2cfc293a03c0dc746a174605e8e3732e6a17f5c2")?
+}
+
+test "native tree digest and content tampering" {
+    let item = sampleRelease()?
+    assert item.hash == "blake3:9e6d34cdba7b535dd5e4b785417e1e8b9ebb092c4ff1938a6151afd44c135731"
+    let src = sampleSource()
+    verifySource(item,src)?
+    src.files[1].text.push(" ")
+    assert (try verifySource(item,src)).is_err()
+}
+
+test "yanked versions remain reserved and owner cannot change" {
+    let item = sampleRelease()?
+    let original = item.clone()
+    original.yanked = "broken"
+    let index = Catalog { releases: [original] }
+    assert (try compatible(index,item)).is_err()
+    item.version = "1.1.0"
+    assert (try compatible(index,item)).is_err()
+    item.revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    compatible(index,item)?
+    item.owner = "other"
+    assert (try compatible(index,item)).is_err()
+}
+
+test "release metadata and paths fail closed" {
+    let item = sampleRelease()?
+    item.revision = "main"
+    assert (try validateRelease(item)).is_err()
+    assert !fileOk("../unsafe.blood")
+    assert !fileOk("workspace.blood")
+    assert !fileOk(".git")
+    assert !fileOk("lib/main.blood")
+    let src = sampleSource()
+    src.files.push(src.files[0].clone())
+    assert (try treeDigest(src)).is_err()
+    assert (try options(["index","--approve","--objects","git","--output","db","--submission","pr"])).is_err()
+}
+
+test "installation requires a verified intact cache and new destination" {
+    provide { std.sys.MemFs } {
+        let item = sampleRelease()?
+        let src = sampleSource()
+        std.sys.write_text("entry",std.json.encode(src))?
+        materialize("installed",restore("entry",item)?)?
+        assert std.sys.Fs.read_text("installed/package.blood")? == src.files[0].text
+        let second: Option<()> = try materialize("installed",src)
+        assert second.is_none()
+        std.sys.write_text("entry","{}")?
+        assert (try restore("entry",item)).is_err()
+    }
+}

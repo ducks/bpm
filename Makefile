@@ -3,9 +3,9 @@ ARCHIVE := bpm-$(VERSION)-x86_64-linux
 export BLOOD_OFFLINE := 1
 export BLOOD_CACHE_DIR ?= $(HOME)/.cache/bpm/blood
 export BPM_BLOOD ?= $(shell command -v blood)
-.PHONY: help build release test test-integration check fmt-check demo doctor ci dist docker-build docker-test clean
+.PHONY: help build release test test-integration check fmt-check demo doctor circulation ci dist docker-build docker-test clean
 help:
-	@echo 'make build release doctor test test-integration check fmt-check demo ci dist docker-build docker-test clean'
+	@echo 'make build release doctor test test-integration check fmt-check demo circulation ci dist docker-build docker-test clean'
 build: build/bpm
 build/bpm: $(wildcard *.blood cli/*.blood) Makefile
 	mkdir -p build
@@ -30,6 +30,8 @@ fmt-check:
 	blood check
 demo: build
 	@bash tests/demo.sh
+circulation: build
+	bash tests/circulation.sh
 ci: fmt-check check test test-integration release demo
 dist: release
 	mkdir -p dist

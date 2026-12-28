@@ -15,6 +15,13 @@ fn finish(mut r: Response, code: u8, diagnostic: str) -> u8 {
 }
 
 fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if circulationVerb(o.cmd) {
+        circulation(o,mut r) catch {
+            Refusal { code } => return finish(mut r,4,code),
+            std.sys.IoError { .. } => return finish(mut r,5,"distribution-io"),
+        }
+        return 0
+    }
     if o.cmd == "help" { r.data.lines.push(HELP.clone()); return 0 }
     if o.cmd == "--version" { r.data.lines.push(VERSION.clone()); return 0 }
     if o.cmd == "doctor" || o.cmd == "config" || o.cmd == "init" {

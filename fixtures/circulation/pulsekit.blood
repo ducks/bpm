@@ -1,0 +1,5 @@
+namespace pulsekit
+
+pub fn twice(value: u64) -> u64 { value * 2 }
+
+test "small value" { assert twice(4) == 8 }

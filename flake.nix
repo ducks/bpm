@@ -34,7 +34,7 @@
       packages.${system} = { default = bpm; inherit blood; nixos-test = import ./tests/nixos.nix { pkgs = p; inherit bpm; }; };
       checks.${system}.default = bpm;
       devShells.${system}.default = p.mkShell {
-        packages = tools;
+        packages = tools ++ [ p.git ];
         BPM_BLOOD = "${blood}/bin/blood";
         BLOOD_OFFLINE = "1";
       };

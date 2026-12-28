@@ -26,6 +26,10 @@ nix run . -- diff --from fixtures/A --to fixtures/C --fail-on new-grant
 
 The last command intentionally exits 6. The demo uses temporary copies and also checks a fourth, incomplete snapshot. D has an unknown grant field, so a previously observed permission cannot safely be called removed.
 
+## Circulation
+
+Run `nix develop -c make circulation` to submit a local Git fixture, validate and approve a deterministic index, detect tampering, and install offline. See docs/circulation.md for the review process, commands, supported standalone packages and cache recovery. This workflow requires a configured Git identity for the disposable fixture.
+
 ## Install and build
 
 Target x86_64-linux with an x86-64-v3 CPU. Enable Nix features nix-command and flakes, or append the global option `--extra-experimental-features 'nix-command flakes'` to nix. The initial provisioning may download pinned inputs. No global compiler, nix-ld, daemon for BPM, account or registry is required.
@@ -69,7 +73,7 @@ work=$(mktemp -d)
 
 Use `nu tests/grants.nu fixtures/A fixtures/C` with Nushell to filter data.changes for added grant and via facts. The script projects route, value and evidence. For a separate shared-child example, tests/replay.sh changes only long → shared in fixtures/routes. The shortest route to shared is direct, but the new .Fs allowance travels through long.
 
---project selects the package or workspace root, defaulting to the current directory. diff uses its two explicit operands. --offline is always in effect. --json applies to each command. Only doctor and init launch a compiler. Explicitly set BPM_BLOOD to a trusted absolute executable outside inspected projects. The Nix shell supplies the pin. The binary never searches PATH or accepts compiler selection from metadata. The probes run in a temporary home with local toolchain selection and downloads disabled. config reports origins without printing paths or raw environment values.
+--project selects the package or workspace root, defaulting to the current directory. diff uses its two explicit operands. --offline is always in effect. --json applies to each command. Only doctor and init launch a compiler. Circulation commands select their own explicit input and output paths. Explicitly set BPM_BLOOD to a trusted absolute executable outside inspected projects. The Nix shell supplies the pin. The binary never searches PATH or accepts compiler selection from metadata. The probes run in a temporary home with local toolchain selection and downloads disabled. config reports origins without printing paths or raw environment values.
 
 init requires a new destination in an existing trusted directory. It delegates creation to blood new. snapshot only writes an explicitly named new observation file. Neither changes an existing project manifest or lock. check examines metadata consistency, missing edge permissions, ceilings and cycles. Use native blood check separately for a trusted project's source-level verdict.
 
@@ -98,4 +102,4 @@ Use `--fail-on new-grant,ffi,unknown`. Invalid arguments or unusable snapshots s
 
 Use stable files. The reader refuses symlink components and external path reads. See docs/limitations.md for race assumptions, bounds and unsupported syntax, docs/upstream.md for the pinned compatibility table, and docs/specimen.md for reproduction. The CLI itself lists zero dependencies beyond implicit std and declares .Clock, .Env, .Fs, .Process, .Random and .Stdio. No FFI grants were observed in its manifest.
 
-This independent project uses MIT licensing. ROADMAP.md records Milestones 2–5. No registry or hosted service is part of this release.
+This independent project uses MIT licensing. ROADMAP.md records the Milestone 3 implementation and future work. No registry or hosted service is part of this release.
