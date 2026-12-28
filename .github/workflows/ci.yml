@@ -1,0 +1,13 @@
+name: Linux
+on: [push, pull_request]
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix develop -c blood --version
+      - run: nix flake check -L
+      - run: nix develop --offline -c make fmt-check check test release
+      - name: Native integration
+        run: nix develop --offline -c make test-integration demo dist docker-test

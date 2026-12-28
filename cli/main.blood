@@ -1,0 +1,73 @@
+namespace bpm
+
+@derive(std.Json)
+struct Response {
+    schema: u64 = 1
+    kind: str
+    data: Report = Report {}
+    diagnostics: Vec<str> = []
+    coverage: Vec<str> = []
+}
+
+fn finish(mut r: Response, code: u8, diagnostic: str) -> u8 {
+    if diagnostic != "" { r.diagnostics.push(diagnostic.clone()) }
+    code
+}
+
+fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if o.cmd == "help" { r.data.lines.push(HELP.clone()); return 0 }
+    if o.cmd == "--version" { r.data.lines.push(VERSION.clone()); return 0 }
+    if o.cmd == "doctor" || o.cmd == "config" || o.cmd == "init" {
+        let compiler = std.sys.Env.var("BPM_BLOOD") ?? ""
+        let origin = if compiler == "" { "unset" } else { "BPM_BLOOD (environment)" }
+        r.data.lines.push("bpm $VERSION • offline (default) • compiler $origin")
+        r.data.lines.push(if o.base == "." { "project: current directory" } else { "project: --project" })
+        if o.cmd == "config" { return 0 }
+        let err = native(compiler,o.arg) catch { std.sys.IoError { .. } => return finish(mut r,5,"native-io") }
+        if err != "" { return finish(mut r,5,err) }
+        r.data.lines.push("Blood 0.0.23 compatible • pkg available • Clang needed only for builds")
+        if o.cmd == "init" { r.data.lines.push("Created package") }
+        return 0
+    }
+    if o.cmd == "diff" {
+        let a = state(o.before) catch { Bad { .. } => return finish(mut r,4,"invalid-or-incompatible-from") }
+        let b = state(o.after) catch { Bad { .. } => return finish(mut r,4,"invalid-or-incompatible-to") }
+        for reason in a.gaps { r.coverage.push("from-$reason") }
+        for reason in b.gaps { r.coverage.push("to-$reason") }
+        for issue in a.issues { r.diagnostics.push("from-$issue") }
+        for issue in b.issues { r.diagnostics.push("to-$issue") }
+        let violation = compare(a,b,o.rules,mut r.data)
+        if violation || (!r.coverage.is_empty() && o.rules.contains("unknown")) { return finish(mut r,6,"policy") }
+    } else {
+        let g = observe(o.base)
+        r.coverage = g.gaps.clone()
+        r.diagnostics = g.issues.clone()
+        if o.cmd == "snapshot" {
+            if !directory(std.path.parent(o.output) ?? ".") { return finish(mut r,5,"unsafe-output-parent") }
+            let data = std.json.encode(g)
+            if data.len() > 2097152 || !valid(g) { return finish(mut r,4,"invalid-observation") }
+            exclusive(o.output,data) catch { std.sys.IoError { .. } => return finish(mut r,5,"output-unavailable") }
+            r.data.lines.push("Wrote observation schema 1")
+        } else {
+            let err = review(o,g,mut r.data)
+            if err != "" { return finish(mut r,if err == "unknown" { 3 } else { 4 },err) }
+            if o.cmd == "check" && !g.issues.is_empty() { return 4 }
+        }
+    }
+    if !r.coverage.is_empty() { 3 } else { 0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let o = options(args) catch { Bad { .. } => Options { cmd: "usage" } }
+    let r = Response { kind: o.cmd.clone() }
+    let code: u8 = if o.cmd == "usage" { finish(mut r,2,"invalid-arguments-see---help") } else { execute(o,mut r) }
+    if args.contains("--json") {
+        std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+    } else {
+        for line in r.data.lines { std.sys.Stdio.write_out("$line\n")? }
+        for d in r.diagnostics { std.sys.Stdio.eprintln(d) }
+        for d in r.coverage { std.sys.Stdio.eprintln("unknown: $d") }
+    }
+    code
+}

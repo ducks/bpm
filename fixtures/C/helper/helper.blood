@@ -1,0 +1,4 @@
+namespace helper
+pub fn status() -> u8 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("package.lock")? { 0 } else { 1 }
+}

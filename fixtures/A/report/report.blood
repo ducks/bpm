@@ -1,0 +1,2 @@
+namespace report
+pub fn status() -> u8 { helper.status() }

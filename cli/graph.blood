@@ -1,0 +1,163 @@
+namespace bpm
+
+@derive(std.Json, Eq)
+struct Fact {
+    kind: str
+    owner: str
+    target: str
+    value: str
+    evidence: str
+    route: str = ""
+}
+
+@derive(std.Json)
+struct Graph {
+    schema: u64 = 1
+    format: str = "blood-0.0.23-local"
+    root: str = ""
+    facts: Vec<Fact> = []
+    gaps: Vec<str> = []
+    issues: Vec<str> = []
+}
+
+fn gap(mut g: Graph, reason: str) {
+    if g.gaps.len() < 64 && !g.gaps.contains(reason) { g.gaps.push(reason.clone()) }
+}
+
+fn add(mut g: Graph, kind: str, owner: str, target: str, value: str, file: str) {
+    if value == "" { return }
+    if g.facts.len() >= 1024 {
+        gap(mut g,"fact-limit")
+        return
+    }
+    g.facts.push(Fact { kind: kind.clone(), owner: owner.clone(), target: target.clone(),
+        value: value.clone(), evidence: file.clone() })
+}
+
+fn keyOf(f: Fact) -> str {
+    "${f.owner}|${f.target}|${f.kind}|${f.value}|${f.evidence}"
+}
+
+fn children(g: Graph, name: str) -> Vec<str> {
+    let result: Vec<str> = []
+    for f in g.facts {
+        if f.kind == "edge" && f.owner == name && !result.contains(f.target) { result.push(f.target.clone()) }
+    }
+    result.sort()
+    result
+}
+
+// FIFO discovery fixes the shortest prefix. A permission always appends its own edge.
+fn routes(g: Graph, root: str) -> Map<str,str> {
+    let paths: Map<str,str> = Map.new()
+    let queue: Vec<str> = [root.clone()]
+    paths.insert(root.clone(),root.clone())
+    let i: u64 = 0
+    while i < queue.len() {
+        let current = queue[i].clone()
+        let prefix = paths.get(current) ?? ""
+        for child in children(g,current) {
+            if !paths.contains(child) {
+                paths.insert(child.clone(),"$prefix -> $child")
+                queue.push(child.clone())
+            }
+        }
+        i += 1
+    }
+    paths
+}
+
+fn has(g: Graph, kind: str, owner: str, target: str, value: str) -> bool {
+    for f in g.facts {
+        if f.kind == kind && f.owner == owner && f.target == target && (value == "" || f.value == value) { return true }
+    }
+    false
+}
+
+fn validate(mut g: Graph) {
+    let paths = routes(g,g.root)
+    let issues = g.issues.clone()
+    if cyclic(g) { issues.push("dependency-cycle") }
+    let grants: Set<str> = Set.new()
+    for f in g.facts {
+        if f.kind == "grant" {
+            let _ = grants.insert("${f.owner}|${f.target}|${f.value}")
+            if f.value != "[]" && !has(g,"request",f.owner,"",f.value) &&
+                !(has(g,"edge",f.owner,f.target,"test_deps") && has(g,"test-request",f.owner,"",f.value)) &&
+                has(g,"request",f.owner,"","") {
+                issues.push("ceiling-${f.owner}-${f.value}")
+                if issues.len() >= 128 { gap(mut g,"issue-limit"); break }
+            }
+        }
+    }
+    for f in g.facts {
+        if f.kind != "edge" { continue }
+        if !has(g,"node",f.target,"","") { gap(mut g,"unresolved-${f.target}") }
+        for request in g.facts {
+            if request.kind == "request" && request.owner == f.target && request.value != "[]" &&
+                !grants.contains("${f.owner}|${f.target}|${request.value}") {
+                issues.push("missing-${request.value}-${f.owner}-${f.target}")
+                if issues.len() >= 128 { gap(mut g,"issue-limit"); break }
+            }
+        }
+        if issues.len() >= 128 { gap(mut g,"issue-limit"); break }
+    }
+    g.issues = move issues
+    for i in 0..g.facts.len() {
+        let f = g.facts[i].clone()
+        let path = paths.get(f.owner) ?? ""
+        if path != "" && f.target != "" { path.push(" -> ${f.target}") }
+        if f.kind.starts_with("via") { path = "${g.root} -> ${f.target}" }
+        if path.len() > 1024 { path = ""; gap(mut g,"route-limit") }
+        g.facts[i].route = move path
+    }
+    g.facts.sort_by { a,b => std.text.cmp(keyOf(a),keyOf(b)) }
+    g.gaps.sort()
+    g.issues.sort()
+}
+
+fn walk(g: Graph, current: str, stack: Vec<str>, mut visited: Vec<str>, mut lines: Vec<str>) {
+    if lines.len() >= 256 { return }
+    let prefix = ""
+    for _ in stack { prefix.push("  ") }
+    if stack.contains(current) {
+        lines.push("$prefix$current [cycle]")
+    } else if visited.contains(current) {
+        lines.push("$prefix$current [repeat]")
+    } else if stack.len() >= 24 {
+        lines.push("$prefix$current [truncated]")
+    } else {
+        lines.push("$prefix$current")
+        visited.push(current.clone())
+        let ancestors = stack.clone()
+        ancestors.push(current.clone())
+        for child in children(g,current) { walk(g,child,ancestors,mut visited,mut lines) }
+    }
+}
+
+// A bounded topological pass includes components outside the selected app.
+fn cyclic(g: Graph) -> bool {
+    let incoming: Map<str,u64> = Map.new()
+    for f in g.facts {
+        if f.kind != "edge" { continue }
+        if !incoming.contains(f.owner) { incoming.insert(f.owner.clone(),0) }
+        let n = incoming.get(f.target) ?? 0
+        incoming.insert(f.target.clone(),n + 1)
+    }
+    let ready: Vec<str> = []
+    for name in incoming.keys_view() {
+        if (incoming.get(name) ?? 0) == 0 { ready.push(name.clone()) }
+    }
+    let i: u64 = 0
+    while i < ready.len() {
+        for f in g.facts {
+            if f.kind == "edge" && f.owner == ready[i] {
+                let n = incoming.get(f.target) ?? 0
+                if n == 1 { ready.push(f.target.clone()) }
+                if n > 0 { incoming.insert(f.target.clone(),n - 1) }
+            }
+        }
+        i += 1
+    }
+    ready.len() != incoming.len()
+}

@@ -1,0 +1,37 @@
+# Future decisions
+
+## Milestone 2 — Blood Bank
+
+Build community discovery through a Git-backed metadata index. Recheck upstream registry plans and third-party source support before defining the format. Favor upstream-compatible references and a static, versioned index. Record immutable source identity, package paths, license, maintainers, documentation, toolchain observations and capability evidence. Reject ambiguous names and unverifiable metadata. Separate publisher assertions from independent observations.
+
+Add local-index search, package information, capability filters and outdated checks where meaningful. Add and remove should delegate to the verified native toolchain with a reviewable proposed change and explicit approval for grants. If arbitrary external sources are unsupported, ship discovery with a clear limitation. Never invent a second package ecosystem solely to bypass upstream constraints.
+
+**Exit test:** A clean checkout can search a pinned index offline, inspect an entry, preview a supported addition and reconcile the resulting native metadata. Unknown authority never passes a capability-free filter.
+
+## Milestone 3 — Circulation
+
+Introduce a reviewed submission and distribution workflow. Begin with pull-request metadata submissions, a local validator, immutable revision checks, source integrity verification, release history, yanking policy and static documentation. Define ownership, collision handling, update provenance and recovery before considering hosted publishing. No arbitrary build execution in metadata review.
+
+Investigate native offline fetching and caching first. Use established integrity tooling. Bound downloads and extraction, protect paths, cache immutably and expose explicit cleanup. Keep publishing opt-in. Never overwrite a released version silently.
+
+**Exit test:** Submit a fixture locally, validate it, create a deterministic index, fetch a pinned approved source, detect a modified artifact and reproduce an offline installation or document the upstream blocker.
+
+## Milestone 4 — Pulse
+
+Design Pulse as a separate Rust monitoring service with Blood as its first ecosystem. Keep BPM functional when Pulse is down. Exchange versioned static reports before adding an API. Use opt-in repositories and disposable isolated workers with restricted networking, resource budgets, no ambient credentials and immutable inputs. Treat source builds as untrusted execution. A temporary directory alone provides no isolation.
+
+Compare previous, current and explicitly selected development toolchains across verified hardware targets. Distinguish build failure, test failure, unsupported platform, unavailable runner, timeout and stale evidence. Track capability drift and recovery. Confirm a regression with a fresh run before reporting it. Keep benchmark noise distinct from broken compatibility.
+
+Add bpm pulse and an upgrade preview consuming cached observations. Include toolchain, architecture, package revision, observation time and report provenance. Scrapyard workers are optional.
+
+**Exit test:** A previously passing package fails under a second toolchain, the report identifies the changed condition, BPM exposes it offline and a missing worker never becomes a package failure.
+
+## Milestone 5 — Universal Donor
+
+Use portable evidence from rewrite-in-blood and Bloodwork to search for replacements by behavior. Add commands such as bpm equivalent --from rust serde_json and bpm equivalent --from python requests. Match operations, input domains, error behavior, platform, target revision and evidence freshness. Package name similarity is only a discovery hint.
+
+Report supported subsets, known incompatibilities, untested properties and the smallest useful verification step. Permit retaining the original. Keep cross-project data optional and support offline, schema-validated imports. Never execute commands embedded in imported evidence.
+
+**Exit test:** Demonstrate one bounded, verified substitution and one superficially similar candidate rejected because it misses a required property. Replacing a compiler or evidence scope must invalidate an unsupported recommendation.
+
+---

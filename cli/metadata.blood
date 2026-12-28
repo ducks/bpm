@@ -1,0 +1,210 @@
+namespace bpm
+
+fn absent(p: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = std.sys.Fs.lstat(p)?
+        false
+    } catch { std.sys.IoError { kind, .. } => kind is .NotFound }
+}
+
+// Reject symlink components even in an explicitly supplied project or output parent.
+fn directory(p: str) -> bool needs { std.sys.Fs } {
+    let path = if p.starts_with("/") { "/" } else { "." }
+    if p.len() > 4096 { return false }
+    for part in p.split("/") {
+        if part == "" || part == "." { continue }
+        path.push("/$part")
+        let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return false }
+        if !(st.kind is .Dir) { return false }
+    }
+    true
+}
+
+fn readData(p: str, limit: u64) -> str needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(p,limit) catch { std.sys.IoError { .. } => return "" }
+    bytes.to_str() ?? ""
+}
+
+fn loadRows(mut g: Graph, base: str, file: str, tag: str) -> Vec<Record> needs { std.sys.Fs } {
+    let input = readData("$base/$file",65536)
+    if input == "" {
+        gap(mut g,"unreadable-$file")
+        return []
+    }
+    parse(input,tag) catch {
+        Bad { offset } => {
+            gap(mut g,"unsupported-$file-byte-$offset")
+            []
+        }
+    }
+}
+
+fn localDir(base: str, dir: str) -> bool needs { std.sys.Fs } {
+    let p = base.clone()
+    for part in dir.split("/") {
+        if part == ".." || part == "" || part == "." { return false }
+        p.push("/$part")
+        let st = std.sys.Fs.lstat(p) catch { std.sys.IoError { .. } => return false }
+        if !(st.kind is .Dir) { return false }
+    }
+    true
+}
+
+fn permissions(mut g: Graph, row: Record, owner: str, target: str, file: str, kind: str) {
+    let caps = field(row,"caps")
+    if caps == "" && kind == "request" { gap(mut g,"unspecified-caps-$owner") }
+    for cap in caps.split(",") { add(mut g,kind,owner,target,cap,file) }
+    let prefix = if kind == "grant" { "" } else { "$kind-" }
+    if field(row,"allow_callbacks") != "" && field(row,"allow_callbacks") != "[]" &&
+       (field(row,"allow_ffi") != "true" || (kind == "grant" &&
+        field(row,"source") != ".Blood" && field(row,"source") != ".Git")) {
+        g.issues.push("invalid-callback-$owner-$target")
+    }
+    add(mut g,"${prefix}ffi",owner,target,field(row,"allow_ffi"),file)
+    for cb in field(row,"allow_callbacks").split(",") { add(mut g,"${prefix}callback",owner,target,cb,file) }
+}
+
+fn via(mut g: Graph, row: Record, file: str) {
+    let chain = field(row,"via").replace(","," -> ")
+    permissions(mut g,row,g.root,chain,file,"via")
+    gap(mut g,"external-grant-unverified")
+}
+
+fn locked(mut g: Graph, row: Record) {
+    let file = "package.lock"
+    let name = field(row,"name")
+    if has(g,"node",name,"","") { gap(mut g,"ambiguous-$name") }
+    add(mut g,"node",name,"","locked",file)
+    for k in "url path ref rev commit hash version test_only".split(" ") {
+        add(mut g,k,name,"",field(row,k),file)
+    }
+    for child in field(row,"deps").split(",") {
+        if child != "[]" { add(mut g,"edge",name,child,"locked",file) }
+    }
+    permissions(mut g,row,name,"",file,"locked")
+    gap(mut g,"external-unverified-$name")
+    if field(row,"hash") == "" || (field(row,"rev") == "" && field(row,"commit") == "") {
+        g.issues.push("invalid-pin-$name")
+    }
+}
+
+struct Member {
+    dir: str
+    file: str
+    name: str
+    rows: Vec<Record>
+}
+
+fn dependency(mut g: Graph, members: Vec<Member>, m: Member, row: Record) {
+    let alias = field(row,"name")
+    let target = alias.clone()
+    let source = field(row,"source")
+    let rel = field(row,"path")
+    if source == ".Path" {
+        let dir = std.path.normalize("${m.dir}/$rel")
+        let found = false
+        for other in members {
+            if other.dir == dir {
+                target = other.name.clone()
+                found = true
+            }
+        }
+        if !found {
+            gap(mut g,"outside-or-missing-$alias")
+            add(mut g,"unresolved",m.name,alias,".Path",m.file)
+            return
+        }
+    }
+    for f in g.facts {
+        if f.kind == "alias" && f.owner == m.name && f.value == alias { gap(mut g,"duplicate-alias-$alias") }
+    }
+    if has(g,"edge",m.name,target,"") { gap(mut g,"duplicate-edge-$target") }
+    add(mut g,"edge",m.name,target,row.group,m.file)
+    add(mut g,"alias",m.name,target,alias,m.file)
+    add(mut g,"source",m.name,target,if source == "" { "workspace" } else { source.clone() },m.file)
+    for k in "path url rev tag branch hash".split(" ") {
+        add(mut g,"requested-$k",m.name,target,field(row,k),m.file)
+    }
+    permissions(mut g,row,m.name,target,m.file,"grant")
+    if source == ".Blood" || source == ".Git" {
+        if !has(g,"node",target,"","locked") { gap(mut g,"missing-lock-$target") }
+        if source == ".Git" && !has(g,"url",target,"",field(row,"url")) { gap(mut g,"source-mismatch-$target") }
+        let rev = field(row,"rev")
+        if rev != "" && !has(g,"rev",target,"",rev) && !has(g,"commit",target,"",rev) {
+            gap(mut g,"revision-mismatch-$target")
+        }
+    } else if has(g,"node",target,"","locked") { gap(mut g,"local-source-mismatch-$target") }
+}
+
+fn observe(base: str) -> Graph needs { std.sys.Fs } {
+    let g = Graph {}
+    if !directory(base) { gap(mut g,"unsafe-or-missing-root"); return g }
+    let workspace = !absent("$base/workspace.blood")
+    let ws: Vec<Record> = []
+    let dirs: Vec<str> = []
+    if workspace {
+        ws = loadRows(mut g,base,"workspace.blood","Workspace")
+        if !ws.is_empty() {
+            let top = ws[ws.len()-1].clone()
+            dirs = field(top,"members").split(",")
+            add(mut g,"toolchain","","",field(top,"toolchain"),"workspace.blood")
+        }
+        if !absent("$base/package.blood") && !dirs.contains(".") { dirs.push(".") }
+    } else { dirs.push(".") }
+    let members: Vec<Member> = []
+    let entries: Vec<str> = []
+    let total: u64 = 0
+    for dir in dirs {
+        if members.len() >= 64 { gap(mut g,"member-limit"); break }
+        if dir != "." && !localDir(base,dir) {
+            gap(mut g,"unsafe-or-missing-member-$dir")
+            continue
+        }
+        let file = if dir == "." { "package.blood" } else { "$dir/package.blood" }
+        let rows = loadRows(mut g,base,file,"Package")
+        total += rows.len()
+        if total > 512 { gap(mut g,"declaration-limit"); break }
+        if rows.is_empty() { continue }
+        let top = rows[rows.len()-1].clone()
+        let name = field(top,"name")
+        if has(g,"node",name,"","") { gap(mut g,"ambiguous-$name") }
+        add(mut g,"node",name,"",dir,file)
+        for k in "version entry src toolchain".split(" ") { add(mut g,k,name,"",field(top,k),file) }
+        for sym in field(top,"symbols").split(",") { add(mut g,"ffi-symbol",name,"",sym,file) }
+        for cap in field(top,"test_caps").split(",") { add(mut g,"test-request",name,"",cap,file) }
+        permissions(mut g,top,name,"",file,"request")
+        if field(top,"entry") != "" { entries.push(name.clone()) }
+        members.push(Member { dir: dir.clone(), name: name.clone(), file: file.clone(), rows: rows.clone() })
+    }
+    if entries.len() == 1 { g.root = entries[0].clone() }
+    else if !members.is_empty() {
+        g.root = members[0].name.clone()
+        if members.len() > 1 { gap(mut g,"ambiguous-root") }
+    } else { gap(mut g,"missing-root") }
+    if !absent("$base/package.lock") {
+        for row in loadRows(mut g,base,"package.lock","Lock") {
+            if row.tag == "LockedDep" { locked(mut g,row) }
+            else { add(mut g,"digest","","",field(row,"root_digest"),"package.lock") }
+        }
+    }
+    for row in ws { if row.tag == "Grant" { via(mut g,row,"workspace.blood") } }
+    for m in members {
+        for row in m.rows {
+            if row.tag == "Dep" { dependency(mut g,members,m,row) }
+            if row.tag == "Grant" {
+                if workspace { gap(mut g,"misplaced-grant") }
+                via(mut g,row,m.file)
+            }
+        }
+    }
+    for f in g.facts {
+        if f.kind == "node" && f.value == "locked" {
+            let used = false
+            for e in g.facts { if e.kind == "edge" && e.target == f.owner { used = true } }
+            if !used { gap(mut g,"stale-lock-${f.owner}") }
+        }
+        if f.kind == "toolchain" && f.value != "0.0.23" { gap(mut g,"different-toolchain") }
+    }
+    validate(mut g)
+    g
+}

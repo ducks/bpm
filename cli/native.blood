@@ -1,0 +1,48 @@
+namespace bpm
+
+fn exclusive(path: str, data: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path,.CreateNew)?
+    std.sys.Fs.write_all(fd,data) catch { e => { std.sys.Fs.close_quiet(move fd); fail e } }
+    std.sys.Fs.close(move fd)?
+}
+
+fn invoke(program: str, dir: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.cwd = dir.clone()
+    cmd.args = args.clone()
+    cmd.timeout_ns = 10000000000
+    cmd.env = .Some(["HOME=$dir","PATH=/usr/bin:/bin","BLOOD_OFFLINE=1","BLOOD_TOOLCHAIN=local",
+        "BLOOD_TOOLCHAIN_AUTO=0","BLOOD_CACHE_DIR=$dir/cache","BLOOD_CALLS=off"])
+    let output = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => return "",
+        std.sys.IoError { .. } => return "",
+    }
+    output.stdout.clone()
+}
+
+fn native(program: str, dest: str) -> str needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    if !program.starts_with("/") { return "set-BPM_BLOOD-to-trusted-absolute-path" }
+    let tmp = std.r#test.TempDir.new_in("/tmp","bpm")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let dir = tmp.path()
+    let version = invoke(program,dir,["--version"])
+    if version == "" { return "compiler-unavailable" }
+    if !version.starts_with("blood 0.0.23 ") { return "incompatible-compiler" }
+    if !invoke(program,dir,["pkg","--help"]).contains("pkg add") { return "pkg-unavailable" }
+    if dest != "" {
+        let name = std.path.file_name(dest) ?? ""
+        let parent = std.path.parent(dest) ?? "."
+        if !nameOk(name) || !absent(dest) { return "unsafe-destination" }
+        if !directory(parent) { return "unsafe-parent" }
+        if !invoke(program,dir,["new",name.clone()]).contains("created Blood package") {
+            return "native-new-failed"
+        }
+        let files: Vec<str> = ["package.blood","main.blood",".gitignore",".gitattributes","AGENTS.md"]
+        for file in files {
+            if readData("$dir/$name/$file",65536) == "" { return "native-new-failed" }
+        }
+        std.sys.Fs.create_dir_mode(dest,448)?
+        for file in files { exclusive("$dest/$file",readData("$dir/$name/$file",65536))? }
+    }
+    ""
+}

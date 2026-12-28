@@ -1,0 +1,4 @@
+namespace app
+pub fn main() -> u8 needs { std.sys.Fs } fails { std.sys.IoError } {
+    report.status()?
+}

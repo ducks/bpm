@@ -1,0 +1,1 @@
+Package { name: "app", entry: "app.main", caps: [.Fs], deps: [Dep { name: "shared", caps: [] }, Dep { name: "long", caps: [.Fs] }] }

@@ -1,0 +1,4 @@
+usage: blood pkg add|remove|update|lock|fetch|why|info
+flags: --name=VAL --test --path=VAL --tag=VAL --branch=VAL --rev=VAL --hash=VAL --caps=VAL... --allow-ffi --allow-callback=VAL... --dry-run --offline
+global: --json, --color WHEN, --no-color, --format=tty|compact|json, --frozen, --self-profile, --self-profile-json, --self-profile-trace FILE, --all-errors
+pkg does not open a store; --branch names pkg add's dependency git branch, and every other pkg subcommand rejects it.

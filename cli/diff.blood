@@ -1,0 +1,93 @@
+namespace bpm
+
+@derive(std.Json)
+struct Change {
+    action: str
+    fact: Fact
+}
+
+@derive(std.Json)
+struct Report {
+    lines: Vec<str> = []
+    facts: Vec<Fact> = []
+    changes: Vec<Change> = []
+}
+
+fn safeText(s: str) -> bool {
+    if s.len() > 1024 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !wordByte(b) && b != 32 && b != 62 && b != 44 && b != 47 && b != 58 &&
+            b != 91 && b != 93 && b != 42 && b != 43 { return false }
+    }
+    true
+}
+
+fn valid(g: Graph) -> bool {
+    if g.schema != 1 || g.format != "blood-0.0.23-local" || g.facts.len() > 1024 ||
+        g.gaps.len() > 64 || (g.root != "" && !nameOk(g.root)) { return false }
+    let kinds = "alias node version entry src toolchain source edge requested-path requested-url requested-branch requested-rev requested-tag requested-hash request test-request grant ffi callback ffi-symbol via via-ffi via-callback url path ref rev commit hash test_only digest locked locked-ffi locked-callback unresolved".split(" ")
+    let caps = "[] .Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ")
+    for f in g.facts {
+        if !kinds.contains(f.kind) || f.evidence == "" || f.value == "" { return false }
+        if "request test-request grant locked via".split(" ").contains(f.kind) && !caps.contains(f.value) { return false }
+        if f.kind.ends_with("ffi") && f.value != "true" && f.value != "false" { return false }
+        if f.kind == "node" && g.gaps.is_empty() && !has(g,"request",f.owner,"","") { return false }
+        if !safeText(f.owner) || !safeText(f.target) || !safeText(f.value) || !safeText(f.route) ||
+           !safeText(f.evidence) || !safe(f.kind) { return false }
+    }
+    for s in g.gaps { if !safeText(s) { return false } }
+    for s in g.issues { if !safeText(s) { return false } }
+    if g.gaps.is_empty() && (g.root == "" || !has(g,"node",g.root,"","")) { return false }
+    true
+}
+
+fn state(path: str) -> Graph needs { std.sys.Fs } fails { Bad } {
+    if !directory(std.path.parent(path) ?? ".") { fail Bad { offset: 0 } }
+    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => fail Bad { offset: 0 } }
+    if st.kind is .Dir { return observe(path) }
+    let raw = readData(path,2097152).trim()
+    let g: Graph = std.json.decode(raw) catch { std.json.Bad { .. } => fail Bad { offset: 0 } }
+    if !valid(g) || raw != std.json.encode(g) { fail Bad { offset: 0 } }
+    g
+}
+
+fn describe(f: Fact) -> str {
+    let label = if f.value == "[]" { "explicit empty list" } else { f.value.clone() }
+    let path = if f.route == "" { "${f.owner} ${f.target}" } else { f.route.clone() }
+    "${f.kind} $label  $path  [${f.evidence}]"
+}
+
+fn hit(f: Fact, rules: Vec<str>) -> bool {
+    if f.value == "[]" || f.value == "false" { return false }
+    let ffi = f.kind.ends_with("ffi") || f.kind.ends_with("callback") || f.kind == "ffi-symbol"
+    (rules.contains("ffi") && ffi) ||
+        (rules.contains("new-grant") && (ffi || f.kind == "grant" || f.kind == "via" || f.kind == "locked"))
+}
+
+fn compare(before: Graph, after: Graph, rules: Vec<str>, mut report: Report) -> bool {
+    let violation = false
+    let old: Map<str,str> = Map.new()
+    let new: Map<str,str> = Map.new()
+    for f in before.facts { old.insert(keyOf(f),f.route.clone()) }
+    for f in after.facts {
+        let key = keyOf(f)
+        new.insert(key.clone(),f.route.clone())
+        let action = if !old.contains(key) { "added" } else if (old.get(key) ?? "") != f.route { "rerouted" } else { "" }
+        if action != "" {
+            report.changes.push(Change { action: action.clone(), fact: f.clone() })
+            report.lines.push("$action ${describe(f)}")
+            if hit(f,rules) { violation = true }
+        }
+    }
+    for f in before.facts {
+        if !new.contains(keyOf(f)) {
+            let action = if after.gaps.is_empty() { "removed" } else { "unconfirmed" }
+            report.changes.push(Change { action: action.clone(), fact: f.clone() })
+            report.lines.push("$action ${describe(f)}")
+        }
+    }
+    if before.root != after.root { report.lines.push("root ${before.root} -> ${after.root}") }
+    if report.lines.is_empty() { report.lines.push("No observed changes") }
+    violation
+}

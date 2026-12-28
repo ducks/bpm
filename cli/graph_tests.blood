@@ -1,0 +1,33 @@
+namespace bpm
+
+test "shortest witness respects edge, repeats and cycles" {
+    let g = Graph { root: "app" }
+    add(mut g,"edge","app","a","deps","file")
+    add(mut g,"edge","app","z","deps","file")
+    add(mut g,"edge","a","z","deps","file")
+    add(mut g,"edge","z","app","deps","file")
+    add(mut g,"grant","app","z",".Fs","file")
+    validate(mut g)
+    assert routes(g,"app").get("z")? == "app -> z"
+    let lines: Vec<str> = []
+    let seen: Vec<str> = []
+    walk(g,"app",[],mut seen,mut lines)
+    assert lines.contains("      app [cycle]")
+    assert lines.contains("  z [repeat]")
+    let next = g.clone()
+    add(mut next,"grant","a","z",".Fs","file")
+    validate(mut next)
+    let report = Report {}
+    assert compare(g,next,["new-grant"],mut report)
+    assert report.changes.len() == 1
+    assert report.changes[0].fact.route == "app -> a -> z"
+}
+
+test "simulated read, no package execution" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("package.blood","Package { name: \"demo\", caps: [] }")?
+        let g = observe(".")
+        assert g.root == "demo"
+        assert g.gaps.is_empty()
+    }
+}

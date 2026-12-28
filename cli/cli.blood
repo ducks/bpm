@@ -1,0 +1,130 @@
+namespace bpm
+
+const VERSION: str = "20261228"
+const HELP: str = """
+bpm 20261228 • Blood package review
+Usage: bpm COMMAND [--project PATH] [--json] [--offline]
+  info [NAME]    Show identities and declarations
+  list [--direct]  List workspace and locked packages
+  tree           Walk the selected application
+  why NAME       Show shortest route and incoming edges
+  inspect NAME   Review declarations and reachable permissions
+  check          Validate supported metadata and grants
+  snapshot --output NEW.json
+  diff --from DIR|FILE --to DIR|FILE [--fail-on new-grant,ffi,unknown]
+  config         Show effective settings
+  doctor         Probe trusted Blood 0.0.23 (BPM_BLOOD absolute path)
+  init NEW       Create a package using the same compiler
+  --version      Print BPM version
+Offline by default. Only doctor and init run Blood. No code runs during inspection.
+"""
+
+struct Options {
+    cmd: str = ""
+    arg: str = ""
+    base: str = "."
+    output: str = ""
+    before: str = ""
+    after: str = ""
+    rules: Vec<str> = []
+    direct: bool = false
+}
+
+fn options(args: Vec<str>) -> Options fails { Bad } {
+    let o = Options {}
+    let i: u64 = 0
+    let seen: Vec<str> = []
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--help" || a == "-h" { return Options { cmd: "help" } }
+        if a == "--offline" || a == "--json" { continue }
+        if a == "--direct" { o.direct = true; continue }
+        if "--from --to --project --output --fail-on".split(" ").contains(a) {
+            if i == args.len() || args[i].starts_with("-") || args[i] == "" || seen.contains(a) { fail Bad { offset: i } }
+            seen.push(a.clone())
+            let v = args[i].clone()
+            i += 1
+            match a {
+                "--project" => o.base = move v,
+                "--output" => o.output = move v,
+                "--from" => o.before = move v,
+                "--to" => o.after = move v,
+                _ => {
+                    o.rules = v.split(",")
+                    for r in o.rules {
+                        if !"new-grant ffi unknown".split(" ").contains(r) { fail Bad { offset: i } }
+                    }
+                },
+            }
+        } else if o.cmd == "" && "info list tree why inspect check snapshot diff config doctor init --version".split(" ").contains(a) {
+            o.cmd = move a
+        } else if o.cmd != "" && o.arg == "" && !a.starts_with("-") && a != "" {
+            o.arg = move a
+        } else { fail Bad { offset: i } }
+    }
+    if o.cmd == "" || (o.direct && o.cmd != "list") ||
+        (o.cmd == "snapshot") != (o.output != "") ||
+        (o.cmd == "diff") != (o.before != "") || (o.cmd == "diff") != (o.after != "") ||
+        (o.cmd != "diff" && !o.rules.is_empty()) ||
+        ("diff init doctor --version".split(" ").contains(o.cmd) && seen.contains("--project")) ||
+        (o.cmd != "info" && "init inspect why".split(" ").contains(o.cmd) != (o.arg != "")) {
+        fail Bad { offset: i }
+    }
+    o
+}
+
+fn review(o: Options, g: Graph, mut report: Report) -> str {
+    if o.cmd == "tree" {
+        let visited: Vec<str> = []
+        walk(g,g.root,[],mut visited,mut report.lines)
+        if report.lines.len() >= 256 { report.lines.push("[truncated]") }
+        return ""
+    }
+    let direct = children(g,g.root)
+    if o.cmd == "list" {
+        let names: Vec<str> = []
+        for f in g.facts {
+            if f.kind != "node" || f.owner == g.root || (o.direct && !direct.contains(f.owner)) { continue }
+            let role = if direct.contains(f.owner) { "direct" } else if f.route == "" { "unreachable" } else { "transitive" }
+            if !names.contains(f.owner) { names.push(f.owner.clone()) }
+            report.lines.push("${f.owner}  $role  ${f.value}")
+            report.facts.push(f.clone())
+        }
+        report.lines.push("${names.len()} unique dependency names")
+        return ""
+    }
+    if o.cmd == "check" {
+        report.lines.push("Reviewed ${g.facts.len()} metadata facts for ${g.root}")
+        return ""
+    }
+    let selected = if o.arg == "" { g.root.clone() } else { o.arg.clone() }
+    let matches: Vec<str> = []
+    for f in g.facts {
+        if f.kind == "node" && f.owner == selected { matches.push(f.owner.clone()) }
+    }
+    for f in g.facts {
+        if f.kind == "alias" && f.value == selected && !matches.contains(f.target) { matches.push(f.target.clone()) }
+    }
+    if matches.len() > 1 { return "ambiguous-name" }
+    if matches.is_empty() { return if g.gaps.is_empty() { "absent" } else { "unknown" } }
+    selected = matches[0].clone()
+    let paths = routes(g,g.root)
+    let path = paths.get(selected) ?? ""
+    if path == "" && o.cmd == "why" { return if g.gaps.is_empty() { "unreachable" } else { "unknown" } }
+    report.lines.push("Blood 0.0.23 metadata • ${g.root} • declarations only")
+    if path != "" { report.lines.push(path.clone()) }
+    let reachable = routes(g,selected)
+    let alternatives: u64 = 0
+    for f in g.facts {
+        if o.cmd == "why" {
+            if f.kind != "edge" || f.route == "" { continue }
+            if f.target == selected && path != f.route && alternatives < 4 { alternatives += 1 }
+            else if path != f.route && !path.starts_with("${f.route} -> ") { continue }
+        } else if f.owner != selected && f.target != selected && f.kind != "toolchain" &&
+            !(o.cmd == "inspect" && (reachable.contains(f.owner) || f.kind.starts_with("via"))) { continue }
+        report.facts.push(f.clone())
+        report.lines.push(describe(f))
+    }
+    ""
+}

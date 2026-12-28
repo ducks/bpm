@@ -1,0 +1,4 @@
+namespace report
+pub fn status() -> u8 needs { std.sys.Fs } fails { std.sys.IoError } {
+    helper.status()?
+}

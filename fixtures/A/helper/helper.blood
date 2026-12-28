@@ -1,0 +1,2 @@
+namespace helper
+pub fn status() -> u8 { 0 }

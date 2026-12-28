@@ -1,0 +1,6 @@
+Package {
+    name: "bpm"
+    src: "cli"
+    entry: "bpm.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock, .Random]
+}

@@ -1,0 +1,199 @@
+namespace bpm
+
+// Deliberately small data grammar. Strings remain quoted until a string field consumes them.
+struct Cursor {
+    text: str
+    pos: u64 = 0
+}
+
+@derive(Copy)
+struct Bad {
+    offset: u64
+}
+
+fn peek(c: Cursor) -> u8 {
+    if c.pos < c.text.len() { c.text.byte(c.pos) } else { 0 }
+}
+
+fn space(mut c: Cursor) {
+    while c.pos < c.text.len() {
+        let b = peek(c)
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            c.pos += 1
+        } else if b == 47 && c.pos + 1 < c.text.len() && c.text.byte(c.pos + 1) == 47 {
+            while c.pos < c.text.len() && peek(c) != 10 { c.pos += 1 }
+        } else { break }
+    }
+}
+
+fn take(mut c: Cursor, b: u8) -> bool {
+    space(mut c)
+    if peek(c) != b { return false }
+    c.pos += 1
+    true
+}
+
+fn expect(mut c: Cursor, b: u8) fails { Bad } {
+    if !take(mut c, b) { fail Bad { offset: c.pos } }
+}
+
+fn letter(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+}
+
+fn wordByte(b: u8) -> bool {
+    letter(b) || (b >= 48 && b <= 57) || b == 46 || b == 45
+}
+
+fn safe(s: str) -> bool {
+    if s == "" || s.len() > 160 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !wordByte(b) && b != 47 && b != 58 && b != 42 && b != 43 { return false }
+    }
+    true
+}
+
+fn nameOk(s: str) -> bool {
+    if !safe(s) || s.len() > 128 { return false }
+    for part in s.split(".") {
+        if part == "" || !letter(part.byte(0)) { return false }
+        for i in 0..part.len() { if !wordByte(part.byte(i)) { return false } }
+    }
+    true
+}
+
+fn word(mut c: Cursor) -> str fails { Bad } {
+    space(mut c)
+    let start = c.pos
+    while wordByte(peek(c)) { c.pos += 1 }
+    if c.pos == start || c.pos - start > 128 { fail Bad { offset: start } }
+    c.text[start..c.pos].clone()
+}
+
+fn quoted(mut c: Cursor, key: str) -> str fails { Bad } {
+    expect(mut c, 34)?
+    let start = c.pos
+    while peek(c) != 34 {
+        let b = peek(c)
+        if b < 32 || b > 126 || b == 92 || b == 36 { fail Bad { offset: c.pos } }
+        c.pos += 1
+    }
+    let s = c.text[start..c.pos].clone()
+    c.pos += 1
+    if key == "url" { return std.enc.hex_32(std.hash.blake3(s)) }
+    if !safe(s) || s.starts_with("/") || s.contains("://") ||
+        ("name deps via".split(" ").contains(key) && !nameOk(s)) {
+        fail Bad { offset: start }
+    }
+    s
+}
+
+struct Record {
+    tag: str
+    group: str
+    fields: Map<str, str> = Map.new()
+}
+
+fn field(r: Record, key: str) -> str {
+    r.fields.get(key) ?? ""
+}
+
+fn permits(tag: str, k: str) -> bool {
+    let keys = match tag {
+        "Package" => "name version entry src caps test_caps deps test_deps grants toolchain ffi",
+        "Workspace" => "members grants toolchain",
+        "Dep" => "name source caps allow_ffi allow_callbacks",
+        "Grant" => "via caps allow_ffi allow_callbacks",
+        "Lock" => "schema_version deps root_digest",
+        "LockedDep" => "name url version ref rev commit hash path deps test_only caps allow_ffi allow_callbacks",
+        ".Path" => "path",
+        ".Git" => "url branch tag rev path hash",
+        "Ffi" => "symbols",
+        _ => "",
+    }
+    keys.split(" ").contains(k)
+}
+
+fn values(mut c: Cursor, key: str) -> str fails { Bad } {
+    expect(mut c, 91)?
+    let items: Vec<str> = []
+    while !take(mut c, 93) {
+        if items.len() >= 128 { fail Bad { offset: c.pos } }
+        if key == "caps" || key == "test_caps" {
+            let cap = word(mut c)?
+            if !".Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ").contains(cap) {
+                fail Bad { offset: c.pos }
+            }
+            if items.contains(cap) { fail Bad { offset: c.pos } }
+            items.push(move cap)
+        } else {
+            items.push(quoted(mut c, key)?)
+        }
+        let _ = take(mut c, 44)
+    }
+    if key != "via" { items.sort() }
+    if items.is_empty() { "[]" } else { std.text.join(items, ",") }
+}
+
+fn record(mut c: Cursor, tag: str, group: str, mut rows: Vec<Record>) -> Record fails { Bad } {
+    expect(mut c, 123)?
+    let r = Record { tag: tag.clone(), group: group.clone() }
+    while !take(mut c, 125) {
+        let start = c.pos
+        let k = word(mut c)?
+        if !permits(tag,k) || r.fields.contains(k) { fail Bad { offset: start } }
+        expect(mut c,58)?
+        let v = ""
+        if k == "source" || k == "ffi" {
+            v = word(mut c)?
+            if k == "ffi" && v != "Ffi" { fail Bad { offset: start } }
+            if k == "source" && v != ".Git" && v != ".Path" && v != ".Blood" { fail Bad { offset: start } }
+            if v != ".Blood" {
+                let sub = record(mut c,v,k,mut rows)?
+                for key in sub.fields.keys_view() { r.fields.insert(key.clone(), field(sub,key)) }
+            }
+        } else if (k == "deps" && tag != "LockedDep") || k == "test_deps" || k == "grants" {
+            expect(mut c,91)?
+            while !take(mut c,93) {
+                let child = word(mut c)?
+                let wanted = if tag == "Lock" { "LockedDep" } else if k == "grants" { "Grant" } else { "Dep" }
+                if child != wanted || rows.len() >= 256 { fail Bad { offset: c.pos } }
+                let item = record(mut c,child,k,mut rows)?
+                rows.push(move item)
+                let _ = take(mut c,44)
+            }
+        } else if "caps test_caps members via symbols allow_callbacks deps".split(" ").contains(k) {
+            v = values(mut c,k)?
+        } else if k == "schema_version" || k == "allow_ffi" || k == "test_only" {
+            v = word(mut c)?
+            if k == "schema_version" {
+                if v != "1" { fail Bad { offset: start } }
+            } else if v != "true" && v != "false" { fail Bad { offset: start } }
+        } else {
+            v = quoted(mut c,k)?
+        }
+        r.fields.insert(move k, move v)
+        let _ = take(mut c,44)
+    }
+    if ("Package Dep LockedDep".split(" ").contains(tag) && field(r,"name") == "") ||
+        (tag == "Workspace" && field(r,"members") == "") ||
+        (tag == "Lock" && !r.fields.contains("deps")) ||
+        (tag == ".Path" && field(r,"path") == "") ||
+        (tag == ".Git" && field(r,"url") == "") ||
+        (tag == "Grant" && (field(r,"via") == "" || field(r,"via") == "[]")) {
+        fail Bad { offset: c.pos }
+    }
+    r
+}
+
+fn parse(text: str, tag: str) -> Vec<Record> fails { Bad } {
+    let c = Cursor { text: text.clone() }
+    let rows: Vec<Record> = []
+    if word(mut c)? != tag { fail Bad { offset: 0 } }
+    let top = record(mut c,tag,"",mut rows)?
+    space(mut c)
+    if c.pos != text.len() { fail Bad { offset: c.pos } }
+    rows.push(move top)
+    rows
+}

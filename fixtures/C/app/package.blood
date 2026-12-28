@@ -1,0 +1,1 @@
+Package { name: "app", entry: "app.main", caps: [.Fs], deps: [Dep { name: "report", caps: [.Fs] }] }

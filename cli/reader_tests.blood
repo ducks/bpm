@@ -1,0 +1,24 @@
+namespace bpm
+
+test "package data" {
+    let rows = parse("Package { name: \"x\", deps: [Dep { name: \"y\", caps: [.Fs] }] }","Package")?
+    assert field(rows[0],"caps") == ".Fs"
+}
+
+test "unsupported authority never disappears" {
+    assert (try parse("Package { name: \"x\", caps: [.Future] }","Package")).is_err()
+    assert (try parse("Package { name: \"x\", caps: [], caps: [.Fs] }","Package")).is_err()
+    assert (try parse("Lock { schema_version: 2, deps: [] }","Lock")).is_err()
+    assert (try parse("Package { name: \"x\" } junk","Package")).is_err()
+}
+
+test "stable set order and preserved grant order" {
+    let rows = parse("Package { name: \"x\", grants: [Grant { via: [\"z\", \"a\"], caps: [.Net,.Fs] }] }","Package")?
+    assert field(rows[0],"caps") == ".Fs,.Net"
+    assert field(rows[0],"via") == "z,a"
+}
+
+test "invalid option combinations fail early" {
+    assert (try options(["diff","--to","a"])).is_err()
+    assert (try options(["list","--output","bad"])).is_err()
+}
