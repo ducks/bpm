@@ -1,0 +1,138 @@
+namespace bpm
+
+@derive(std.Json, Eq)
+struct Release {
+    schema: u64 = 1
+    name: str
+    version: str
+    owner: str
+    repository: str
+    revision: str
+    hash: str
+    caps: str
+    yanked: str = ""
+}
+
+@derive(std.Json)
+struct Catalog {
+    schema: u64 = 1
+    releases: Vec<Release> = []
+}
+
+fn slug(value: str) -> bool {
+    if value == "" || value.len() > 64 { return false }
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if !(b >= 97 && b <= 122) && !(b >= 48 && b <= 57) && (b != 45 || i == 0) { return false }
+    }
+    true
+}
+
+fn coordinates(owner: str, repo: str) -> bool {
+    let parts = repo.split("/")
+    slug(owner) && parts.len() == 2 && slug(parts[0]) && slug(parts[1])
+}
+
+fn releaseVersion(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len() != 3 { return false }
+    for part in parts {
+        if part == "" || part.len() > 9 || (part.len() > 1 && part.starts_with("0")) { return false }
+        for i in 0..part.len() {
+            if part.byte(i) < 48 || part.byte(i) > 57 { return false }
+        }
+    }
+    true
+}
+
+fn releaseKey(item: Release) -> str { "${item.name}@${item.version}" }
+
+fn validateRelease(item: Release) fails { Refusal } {
+    if item.schema != 1 || !nameOk(item.name) || item.name != std.text.ascii_lower_str(item.name) || !releaseVersion(item.version) ||
+        !coordinates(item.owner,item.repository) || !revision(item.revision) ||
+        !item.hash.starts_with("blake3:") || item.hash.len() != 71 || !std.enc.is_lower_hex(item.hash[7..71]) ||
+        (item.yanked != "" && !slug(item.yanked)) {
+        fail Refusal { code: "invalid-release" }
+    }
+    if item.caps != "[]" {
+        let prev = ""
+        for cap in item.caps.split(",") {
+            if !".Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ").contains(cap) ||
+                !(std.text.cmp(prev,cap) is .Less) { fail Refusal { code: "invalid-release-caps" } }
+            prev = cap.clone()
+        }
+    }
+}
+
+fn identify(src: SourceTree, owner: str, repo: str, rev: str) -> Release fails { Refusal } {
+    let digest = treeDigest(src)?
+    let manifest = ""
+    for file in src.files { if file.name == "package.blood" { manifest = file.text.clone() } }
+    let rows = parse(manifest,"Package") catch { Bad { .. } => fail Refusal { code: "unsupported-manifest" } }
+    let top = rows[0].clone()
+    if rows.len() != 1 || top.fields.contains("ffi") || top.fields.contains("test_caps") ||
+        top.fields.contains("src") || top.fields.contains("toolchain") || field(top,"caps") == "" {
+        fail Refusal { code: "requires-standalone-explicit-caps" }
+    }
+    let item = Release { name: field(top,"name"), version: field(top,"version"), caps: field(top,"caps"),
+        owner: owner.clone(), repository: repo.clone(), revision: rev.clone(), hash: move digest }
+    validateRelease(item)?
+    item
+}
+
+fn verifySource(item: Release, src: SourceTree) fails { Refusal } {
+    let observed = identify(src,item.owner,item.repository,item.revision)?
+    if observed != item { fail Refusal { code: "source-mismatch" } }
+}
+
+fn compatible(index: Catalog, candidate: Release) fails { Refusal } {
+    if index.releases.len() >= 256 { fail Refusal { code: "index-limit" } }
+    for existing in index.releases {
+        if existing.name == candidate.name {
+            if existing.owner != candidate.owner || existing.repository != candidate.repository {
+                fail Refusal { code: "ownership-conflict" }
+            }
+            if existing.version == candidate.version { fail Refusal { code: "version-reserved" } }
+        }
+        if existing.repository == candidate.repository && existing.revision == candidate.revision {
+            fail Refusal { code: "revision-reserved" }
+        }
+    }
+}
+
+fn metadataFile(path: str, limit: u64) -> str needs { std.sys.Fs } fails { Refusal } {
+    if !directory(std.path.parent(path) ?? ".") { fail Refusal { code: "unsafe-parent" } }
+    let raw = readData(path,limit)
+    if raw == "" { fail Refusal { code: "unreadable-or-oversize" } }
+    raw.trim()
+}
+
+fn loadCatalog(path: str) -> Catalog needs { std.sys.Fs } fails { Refusal } {
+    if path == "" { return Catalog {} }
+    let raw = metadataFile(path,524288)?
+    let index: Catalog = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-index" } }
+    if index.schema != 1 || index.releases.len() > 256 || std.json.encode(index) != raw {
+        fail Refusal { code: "invalid-index" }
+    }
+    let checked = Catalog {}
+    let prev = ""
+    for item in index.releases {
+        validateRelease(item)?
+        compatible(checked,item)?
+        let key = releaseKey(item)
+        if !(std.text.cmp(prev,key) is .Less) { fail Refusal { code: "index-order" } }
+        prev = move key
+        checked.releases.push(item.clone())
+    }
+    checked
+}
+
+fn reviewSubmission(path: str, objects: str, index: Catalog) -> Release needs { std.sys.Fs } fails { Refusal } {
+    let raw = metadataFile(path,4096)?
+    let item: Release = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-submission" } }
+    if std.json.encode(item) != raw || item.yanked != "" { fail Refusal { code: "invalid-submission" } }
+    validateRelease(item)?
+    compatible(index,item)?
+    verifySource(item,readTree(objects,item.revision)?)?
+    item
+}

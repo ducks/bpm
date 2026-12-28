@@ -1,4 +1,4 @@
-# Future decisions
+# Roadmap
 
 ## Milestone 2 — Blood Bank
 
@@ -9,6 +9,8 @@ Add local-index search, package information, capability filters and outdated che
 **Exit test:** A clean checkout can search a pinned index offline, inspect an entry, preview a supported addition and reconcile the resulting native metadata. Unknown authority never passes a capability-free filter.
 
 ## Milestone 3 — Circulation
+
+Implemented locally on feature/milestone-3. See docs/circulation.md for the reviewed Git import, index and offline source installation workflow. Milestone 2 discovery remains separate.
 
 Introduce a reviewed submission and distribution workflow. Begin with pull-request metadata submissions, a local validator, immutable revision checks, source integrity verification, release history, yanking policy and static documentation. Define ownership, collision handling, update provenance and recovery before considering hosted publishing. No arbitrary build execution in metadata review.
 

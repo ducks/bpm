@@ -1,0 +1,115 @@
+namespace bpm
+
+// Stage complete files and publish by exclusive hard link on the same filesystem.
+fn publishFile(path: str, text: str) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let parent = std.path.parent(path) ?? "."
+    if !directory(parent) || !absent(path) { fail Refusal { code: "unsafe-or-existing-output" } }
+    let tmp = std.r#test.TempDir.new_in(std.sys.Fs.resolve(if parent == "" { "." } else { parent.clone() })?,"bpm")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let staged = tmp.join("staged")?
+    exclusive(staged,text)?
+    std.sys.Fs.link_os(std.path.OsPath.from_str(staged),std.path.OsPath.from_str(path))?
+}
+
+fn restore(path: str, item: Release) -> SourceTree needs { std.sys.Fs } fails { Refusal } {
+    let raw = readData(path,4194304)
+    let src: SourceTree = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-cache" } }
+    if std.json.encode(src) != raw { fail Refusal { code: "invalid-cache" } }
+    verifySource(item,src)?
+    src
+}
+
+fn materialize(dest: str, src: SourceTree) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    if !directory(std.path.parent(dest) ?? ".") || !absent(dest) {
+        fail Refusal { code: "unsafe-or-existing-output" }
+    }
+    std.sys.Fs.create_dir_mode(dest,448)?
+    for file in src.files {
+        exclusive("$dest/${file.name}",file.text) catch {
+            e => {
+                std.sys.Fs.remove_tree(dest) catch { std.sys.IoError { .. } => fail Refusal { code: "partial-install" } }
+                fail e
+            },
+        }
+    }
+}
+
+fn distribute(cmd: str, item: Release, flags: Map<str,str>) -> str
+    needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let cache = flags.get("--cache") ?? ""
+    if !directory(cache) { fail Refusal { code: "unsafe-or-missing-cache" } }
+    let path = "$cache/bpm-v1-${item.hash[7..71]}.json"
+    if cmd == "evict" {
+        if !(std.sys.Fs.lstat(path)?.kind is .File) { fail Refusal { code: "unsafe-cache-entry" } }
+        std.sys.Fs.remove(path)?
+        return "evicted"
+    }
+    if item.yanked != "" { fail Refusal { code: "release-yanked" } }
+    if cmd == "fetch" && absent(path) {
+        let src = readTree(flags.get("--objects") ?? "",item.revision)?
+        verifySource(item,src)?
+        publishFile(path,std.json.encode(src))?
+        return "cached"
+    }
+    let src = restore(path,item)?
+    if cmd == "install" {
+        materialize(flags.get("--output") ?? "",src)?
+        return "installed"
+    }
+    "verified-cache"
+}
+
+fn reportRelease(mut r: Response, item: Release, action: str) {
+    let key = releaseKey(item)
+    let state = if item.yanked == "" { action.clone() } else { "$action yanked=${item.yanked}" }
+    r.data.lines.push("$key $state ${item.repository} ${item.revision} ${item.hash} owner=${item.owner} caps=${item.caps}")
+    r.data.releases.push(item.clone())
+}
+
+fn circulation(o: Options, mut r: Response) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let f = o.flags.clone()
+    let output = f.get("--output") ?? ""
+    let objects = f.get("--objects") ?? ""
+    if o.cmd == "submit" {
+        let rev = f.get("--rev") ?? ""
+        let src = readTree(objects,rev)?
+        let item = identify(src,f.get("--owner") ?? "",f.get("--repo") ?? "",rev)?
+        publishFile(output,"${std.json.encode(item)}\n")?
+        reportRelease(mut r,item,"proposed")
+        return
+    }
+    let index = loadCatalog(f.get("--index") ?? "")?
+    if o.cmd == "validate" || o.cmd == "index" {
+        let item = reviewSubmission(f.get("--submission") ?? "",objects,index)?
+        if o.cmd == "validate" {
+            reportRelease(mut r,item,"validated")
+            return
+        }
+        index.releases.push(item.clone())
+        index.releases.sort_by { a,b => std.text.cmp(releaseKey(a),releaseKey(b)) }
+        publishFile(output,"${std.json.encode(index)}\n")?
+        reportRelease(mut r,item,"indexed")
+        return
+    }
+    if o.cmd == "history" {
+        for item in index.releases { reportRelease(mut r,item,"indexed") }
+        return
+    }
+    let key = f.get("--release") ?? ""
+    for i in 0..index.releases.len() {
+        let item = index.releases[i].clone()
+        if releaseKey(item) != key { continue }
+        if o.cmd == "yank" {
+            let reason = f.get("--reason") ?? ""
+            if !slug(reason) || item.yanked != "" { fail Refusal { code: "invalid-yank" } }
+            index.releases[i].yanked = reason.clone()
+            publishFile(output,"${std.json.encode(index)}\n")?
+            reportRelease(mut r,index.releases[i],"indexed")
+        } else {
+            let action = distribute(o.cmd,item,f)?
+            reportRelease(mut r,item,action)
+        }
+        return
+    }
+    fail Refusal { code: "unknown-release" }
+}

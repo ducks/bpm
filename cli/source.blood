@@ -1,0 +1,110 @@
+namespace bpm
+
+struct Refusal {
+    code: str
+}
+
+@derive(std.Json)
+struct SourceFile {
+    name: str
+    text: str
+}
+
+@derive(std.Json)
+struct SourceTree {
+    files: Vec<SourceFile> = []
+}
+
+fn revision(id: str) -> bool {
+    id.len() == 40 && std.enc.is_lower_hex(id)
+}
+
+// Only loose objects. Never follow Git pointers, alternates, filters or config.
+fn object(objects: str, id: str, kind: str) -> Vec<u8> needs { std.sys.Fs } fails { Refusal } {
+    if !revision(id) { fail Refusal { code: "invalid-revision" } }
+    let prefix = "$objects/${id[0..2]}"
+    if !directory(prefix) { fail Refusal { code: "missing-or-unsafe-objects" } }
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("$prefix/${id[2..40]}",131072) catch {
+        std.sys.IoError { .. } => fail Refusal { code: "loose-object-unavailable" }
+    }
+    let bytes = std.compress.deflate.inflate_zlib(raw.view_of(),
+        std.compress.deflate.Options { max_out: 65600, max_blocks: 1024 }) catch {
+        _err => fail Refusal { code: "invalid-or-oversize-object" }
+    }
+    if std.enc.hex_str(std.crypto.sha1(bytes.view_of())) != id {
+        fail Refusal { code: "git-object-mismatch" }
+    }
+    let i: u64 = 0
+    while i < bytes.len() && bytes[i] != 0 { i += 1 }
+    if i == bytes.len() { fail Refusal { code: "bad-object-header" } }
+    let size = bytes.len() - i - 1
+    if size > 65536 || !std.bytes.eq(bytes.slice(0,i),"$kind $size") {
+        fail Refusal { code: "bad-object-header" }
+    }
+    bytes.slice(i+1,bytes.len())
+}
+
+fn fileOk(name: str) -> bool {
+    if name == "workspace.blood" || name == "" || name.len() > 100 || !letter(name.byte(0)) { return false }
+    for i in 0..name.len() { if !wordByte(name.byte(i)) { return false } }
+    name.ends_with(".blood") || "LICENSE README.md".split(" ").contains(name)
+}
+
+fn sourceText(bytes: Vec<u8>) -> str fails { Refusal } {
+    if bytes.contains(0) { fail Refusal { code: "binary-source" } }
+    std.text.from_utf8(bytes) catch { std.Malformed {} => fail Refusal { code: "invalid-utf8" } }
+}
+
+fn readTree(objects: str, rev: str) -> SourceTree needs { std.sys.Fs } fails { Refusal } {
+    let commit = sourceText(object(objects,rev,"commit")?)?
+    if !commit.contains("\nauthor ") || !commit.contains("\ncommitter ") || !commit.contains("\n\n") {
+        fail Refusal { code: "invalid-commit" }
+    }
+    let first = commit.split("\n")[0].clone()
+    if !first.starts_with("tree ") || first.len() != 45 { fail Refusal { code: "invalid-commit" } }
+    let tree = object(objects,first[5..45],"tree")?
+    let src = SourceTree {}
+    let pos: u64 = 0
+    let total: u64 = 0
+    while pos < tree.len() {
+        if src.files.len() >= 32 { fail Refusal { code: "file-limit" } }
+        let start = pos
+        while pos < tree.len() && tree[pos] != 0 { pos += 1 }
+        if pos + 21 > tree.len() { fail Refusal { code: "invalid-tree" } }
+        let entry = sourceText(tree.slice(start,pos))?
+        if !entry.starts_with("100644 ") { fail Refusal { code: "unsupported-git-mode" } }
+        if entry.len() == 7 { fail Refusal { code: "invalid-tree" } }
+        let name = entry[7..entry.len()].clone()
+        if !fileOk(name) { fail Refusal { code: "unsafe-or-unsupported-file" } }
+        let id = std.enc.hex_str(tree.slice(pos+1,pos+21))
+        let text = sourceText(object(objects,id,"blob")?)?
+        total += text.len()
+        if total > 524288 { fail Refusal { code: "source-limit" } }
+        src.files.push(SourceFile { name: move name, text: move text })
+        pos += 21
+    }
+    src
+}
+
+// Pinned compiler/drive_core/workspace/lock.blood, PkgTreeHasher framing.
+fn treeDigest(src: SourceTree) -> str fails { Refusal } {
+    let bytes = std.bytes.Bytes.new()
+    let prev = ""
+    let total: u64 = 0
+    if src.files.len() > 32 { fail Refusal { code: "file-limit" } }
+    for file in src.files {
+        total += file.text.len()
+        if !fileOk(file.name) || !(std.text.cmp(prev,file.name) is .Less) ||
+            file.text.len() > 65536 || total > 524288 {
+            fail Refusal { code: "invalid-source-tree" }
+        }
+        prev = file.name.clone()
+        bytes.push_u64_le(file.name.len())
+        bytes.push_str(file.name)
+        bytes.push_byte(0)
+        bytes.push_u64_le(file.text.len())
+        bytes.push_str(file.text)
+    }
+    let digest = std.enc.hex_32(std.hash.blake3_derive_key("blood.pkg.tree.v1",bytes.view_of()))
+    "blake3:$digest"
+}
