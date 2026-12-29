@@ -19,6 +19,7 @@
           make release
           cp build/release/bpm build/bpm
           bash tests/replay.sh
+          bash tests/pulse.sh
         '';
         installPhase = ''
           install -Dm755 build/release/bpm "$out/bin/bpm"
@@ -35,6 +36,9 @@
       checks.${system}.default = bpm;
       devShells.${system}.default = p.mkShell {
         packages = tools ++ [ p.git ];
+        PULSE_CLANG = "${p.clang}";
+        PULSE_CORE = "${p.coreutils}";
+        PULSE_LIB = "${p.glibc}";
         BPM_BLOOD = "${blood}/bin/blood";
         BLOOD_OFFLINE = "1";
       };

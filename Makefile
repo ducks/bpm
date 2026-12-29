@@ -3,9 +3,9 @@ ARCHIVE := bpm-$(VERSION)-x86_64-linux
 export BLOOD_OFFLINE := 1
 export BLOOD_CACHE_DIR ?= $(HOME)/.cache/bpm/blood
 export BPM_BLOOD ?= $(shell command -v blood)
-.PHONY: help build release test test-integration check fmt-check demo doctor circulation ci dist docker-build docker-test clean
+.PHONY: help build release test test-integration check fmt-check demo doctor circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean
 help:
-	@echo 'make build release doctor test test-integration check fmt-check demo circulation ci dist docker-build docker-test clean'
+	@echo 'make build release doctor test test-integration check fmt-check demo circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean'
 build: build/bpm
 build/bpm: $(wildcard *.blood cli/*.blood) Makefile
 	mkdir -p build
@@ -20,6 +20,7 @@ doctor: build
 test: build
 	blood test
 	bash tests/replay.sh
+	bash tests/pulse.sh
 test-integration: build
 	bash tests/native.sh
 check:
@@ -44,3 +45,14 @@ docker-test: docker-build
 	docker run --rm --network none --read-only -v "$(CURDIR)/fixtures:/data:ro" bpm:$(VERSION) diff --from /data/A --to /data/C
 clean:
 	rm -rf build dist
+
+# Rust and Docker are optional for the BPM client.
+pulse-test:
+	cargo fmt --manifest-path pulse/Cargo.toml --check
+	cargo test --locked --manifest-path pulse/Cargo.toml
+pulse-provision:
+	cargo fetch --locked --manifest-path pulse/Cargo.toml
+	bash pulse/provision.sh
+pulse-demo: build
+	cargo build --locked --offline --manifest-path pulse/Cargo.toml
+	bash pulse/demo.sh

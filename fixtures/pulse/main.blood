@@ -1,0 +1,7 @@
+namespace tracekit
+
+pub fn main() -> u8 {
+    if std.log.TraceId.zero().is_valid() { 1 } else { 0 }
+}
+
+test "empty trace is invalid" { assert main() == 0 }

@@ -11,3 +11,9 @@ jobs:
       - run: nix develop --offline -c make fmt-check check test release
       - name: Native integration
         run: nix develop --offline -c make test-integration demo dist docker-test
+  pulse:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make pulse-test
+      - run: cargo clippy --locked --manifest-path pulse/Cargo.toml --all-targets -- -D warnings

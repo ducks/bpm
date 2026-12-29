@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "opt_in": true,
+  "repository": "ducks/tracekit",
+  "release": "tracekit@1.0.0",
+  "revision": "91765c23d9b37640ecc0c796cc3fb7d6d3c85775",
+  "hash": "blake3:a714493fcda09cc8d40de640a4aa2ee2e1bd327327a4fe18c5d40691b2ce1f9e",
+  "timeout_seconds": 60,
+  "workers": [
+    {
+      "role": "previous",
+      "architecture": "x86_64-linux",
+      "toolchain": "0.0.22",
+      "image": "sha256:1516641c063d31773af568624495c512f41967d723ec3e47a5d1339ad2910f7e"
+    },
+    {
+      "role": "current",
+      "architecture": "x86_64-linux",
+      "toolchain": "0.0.23",
+      "image": "sha256:5a8efed44dffcb76a16f24fce087a9d2143d6d6a7dde7103fc2f7b3ab81e8ae2"
+    },
+    {
+      "role": "development",
+      "architecture": "x86_64-linux",
+      "toolchain": "missing-demo",
+      "image": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
