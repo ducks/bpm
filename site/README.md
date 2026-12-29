@@ -37,9 +37,9 @@ Review coverage, revision, observation time and unknown fields on the generated 
 
 ## GPD Soft Serve
 
-site/assets/GPD.css defines the shared layout and type roles across all pages. For the local design preview, copy BPM-GPD/site/private-fonts from the supplied BPM-GPD.zip into site/private-fonts/ before starting the server. The preview uses Vault Alarm for display, Atkinson Hyperlegible for reading and Berkeley Mono for technical text. This directory is ignored by Git. The renderer excludes these files from dist/site.
+The static build ships Vault Alarm for display, Atkinson Hyperlegible for reading and Berkeley Mono for technical text. The three WOFF2 files live in site/assets alongside GPD.css. The preview serves the same files as production.
 
-Use `make site-preview GPD_FONTS=0` to see the distributable Public Sans and system monospace fallbacks. Confirm webfont rights for bpm.getmoist.dev before separately provisioning any private fonts for the domain. Keep the proof archive private.
+Use `make site-preview GPD_FONTS=0` to exercise the Public Sans and system monospace fallbacks. Keep the original design archive private.
 
 ## Verify
 

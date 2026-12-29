@@ -1,6 +1,5 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import { extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const types = {
@@ -13,32 +12,15 @@ const types = {
   '.svg': 'image/svg+xml',
 }
 export function preview(folder = process.env.RELEASE_SITE || 'dist/site') {
-  // Only the loopback preview can load these three optional, untracked fonts.
-  const fonts = new Map()
-  if (process.env.GPD_FONTS !== '0') {
-    for (const [family, slug] of Object.entries({
-      Vault: 'vault-alarm',
-      Atkinson: 'atkinson-hyperlegible',
-      Berkeley: 'berkeley-mono',
-    })) {
-      const url = '/private-fonts/' + slug + '-regular.woff2'
-      if (existsSync('site' + url)) fonts.set(url, family)
-    }
-  }
-  const faces = Array.from(
-    fonts,
-    ([url, family]) => `@font-face{font-family:${family};src:url(${url});font-display:swap}`,
-  ).join('\n')
+  const fallback = ':root{--display:DisplayFallback,Impact,sans-serif;--reading:Public,Arial,sans-serif;--technical:monospace}'
   return createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname
     try {
       if (!/^\/[a-zA-Z0-9_./-]*$/.test(path) || path.includes('..') || path === '/404.html') throw Error()
-      const file = fonts.has(path)
-        ? 'site' + path
-        : folder + path + (path.endsWith('/') ? 'index.html' : '')
+      const file = folder + path + (path.endsWith('/') ? 'index.html' : '')
       const bytes = await readFile(file)
       res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' })
-      res.end(path === '/assets/GPD.css' ? faces + '\n' + bytes : bytes)
+      res.end(process.env.GPD_FONTS === '0' && path === '/assets/GPD.css' ? bytes + fallback : bytes)
     } catch {
       res.writeHead(404, { 'Content-Type': types['.html'] })
       res.end(await readFile(folder + '/404.html').catch(() => 'Build the site first.'))

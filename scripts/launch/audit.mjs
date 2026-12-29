@@ -40,7 +40,7 @@ for (const name of ['site', 'survey', 'evidence']) {
     assert(stat.isFile() && stat.size < 16777216, file)
     assert(!/(private-fonts|\.log$|\.zip$|\.tar|\.env|node_modules|\.git\/|\.blood$)/.test(file), file)
     if (/\.woff2$/.test(file)) {
-      assert(/^assets\/PublicSans-(Regular|SemiBold|Black)\.woff2$/.test(file))
+      assert(/^assets\/(PublicSans-(Regular|SemiBold|Black)|(vault-alarm|atkinson-hyperlegible|berkeley-mono)-regular)\.woff2$/.test(file))
       continue
     }
     if (/\.webp$/.test(file)) continue

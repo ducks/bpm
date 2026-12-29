@@ -30,6 +30,12 @@ for (const engine of [chromium, firefox]) {
         await page.emulateMedia({ colorScheme })
         await page.goto(base)
         await page.evaluate(() => document.fonts.ready)
+        if (width === 320 && colorScheme === 'light' && process.env.GPD_FONTS !== '0') {
+          const loaded = await page.evaluate(() =>
+            Array.from(document.fonts).filter((face) => face.status === 'loaded').map((face) => face.family),
+          )
+          for (const family of ['Vault', 'Atkinson', 'Berkeley']) assert(loaded.includes(family), family)
+        }
         const layout = await page.evaluate(() => {
           const h = document.querySelector('.intro h1')
           const lines = Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight))
