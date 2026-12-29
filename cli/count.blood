@@ -1,0 +1,190 @@
+namespace bpm
+
+@derive(std.Json)
+struct ReferenceSource {
+    kind: str
+    path: str
+}
+
+@derive(std.Json)
+struct Reference {
+    ok: bool
+    command: str
+    name: str
+    source: ReferenceSource
+    deps: Vec<str>
+    caps: Vec<str>
+}
+
+@derive(std.Json, Eq)
+struct Declaration {
+    name: str
+    kind: str
+    source: str
+    path: str
+    caps: str
+    ffi: bool
+    callbacks: str
+}
+
+@derive(std.Json)
+struct Reading {
+    id: str
+    digest: str
+    name: str = ""
+    status: str = "complete"
+    reasons: Vec<str> = []
+    comparison: str = "unsupported-comparison"
+    comparable: u64 = 0
+    agreed: u64 = 0
+    caps: str = ""
+    tests: str = ""
+    ffi: bool = false
+    declarations: Vec<Declaration> = []
+    direct: Vec<str> = []
+    unresolved: Vec<str> = []
+    reverse: u64 = 0
+    transitive: u64 = 0
+    depth: u64 = 0
+    cycle: bool = false
+    elapsed_ns: u64 = 0
+}
+
+fn incomplete(mut x: Reading, reason: str) {
+    if x.status == "complete" { x.status = "partial" }
+    if !x.reasons.contains(reason) { x.reasons.push(reason.clone()) }
+}
+
+fn compareReference(mut x: Reading, dir: str, root: Root) needs { std.sys.Fs } {
+    if dir == "" || !nameOk(x.name) { return }
+    let raw = readData("$dir/${x.name}.json",65536)
+    let n: Reference = std.json.decode(raw) catch { std.json.Bad { .. } => return }
+    if n.deps.len() > 256 || n.caps.len() > 10 || !n.ok || n.command != "info" || n.source.kind != "workspace" ||
+        n.source.path != root.dir { return }
+    x.comparable = 2
+    if n.name == x.name { x.agreed += 1 }
+    let deps: Vec<str> = []
+    for edge in x.declarations { if edge.kind == "deps" { deps.push(edge.name.clone()) } }
+    deps.sort()
+    n.deps.sort()
+    if deps == n.deps { x.agreed += 1 }
+    if x.caps != "" {
+        x.comparable += 1
+        let caps: Vec<str> = []
+        for c in n.caps { caps.push(".$c") }
+        caps.sort()
+        if x.caps == (if caps.is_empty() { "[]" } else { std.text.join(caps,",") }) { x.agreed += 1 }
+    }
+    x.comparison = if x.comparable != x.agreed { "unresolved-disagreement" }
+        else if x.caps == "" && n.caps.is_empty() { "representation-difference" }
+        else { "agreement" }
+}
+
+fn readRoot(o: Options, root: Root, mut x: Reading) needs { std.sys.Fs } {
+    let dir = "${o.base}/${root.dir}"
+    let raw = readData("$dir/package.blood",65536)
+    if raw == "" { x.status = "failed"; incomplete(mut x,"empty-or-oversized"); return }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(raw)
+    if std.enc.hex_32(std.crypto.sha256(bytes.view_of())) != root.digest {
+        x.status = "failed"; incomplete(mut x,"source-changed"); return
+    }
+    let rows = parse(raw,"Package") catch {
+        Bad { .. } => { x.status = "unsupported"; incomplete(mut x,"unsupported-manifest"); return },
+    }
+    let top = rows[rows.len()-1].clone()
+    x.name = field(top,"name")
+    x.caps = field(top,"caps")
+    x.tests = field(top,"test_caps")
+    x.ffi = top.fields.contains("ffi")
+    if x.caps == "" { incomplete(mut x,"omitted-caps") }
+    if !absent("$dir/package.lock") {
+        let lock: Option<Vec<Record>> = try parse(readData("$dir/package.lock",65536),"Lock")
+        if lock.is_none() { incomplete(mut x,"malformed-lock") }
+    }
+    let aliases: Vec<str> = []
+    for r in rows {
+        if r.tag != "Dep" && r.tag != "Grant" { continue }
+        let name = if r.tag == "Grant" { field(r,"via") } else { field(r,"name") }
+        if r.tag == "Dep" {
+            if aliases.contains(name) { incomplete(mut x,"duplicate-alias") }
+            aliases.push(name.clone())
+        }
+        x.declarations.push(Declaration { name: move name, kind: r.group.clone(), source: field(r,"source"),
+            path: field(r,"path"), caps: field(r,"caps"), ffi: field(r,"allow_ffi") == "true", callbacks: field(r,"allow_callbacks") })
+    }
+    compareReference(mut x,o.flags.get("--native") ?? "",root)
+}
+
+fn countList(value: str) -> u64 {
+    if value == "" || value == "[]" { 0 } else { value.split(",").len() }
+}
+
+@derive(std.Json)
+struct Totals {
+    schema: u64 = 1
+    eligible: u64 = 0
+    excluded: u64 = 0
+    complete: u64 = 0
+    partial: u64 = 0
+    unsupported: u64 = 0
+    failed: u64 = 0
+    timed_out: u64 = 0
+    not_attempted: u64 = 0
+    compared: u64 = 0
+    comparable: u64 = 0
+    agreed: u64 = 0
+    nodes: u64 = 0
+    edges: u64 = 0
+    unresolved: u64 = 0
+    shared: u64 = 0
+    depth: u64 = 0
+    cyclic: u64 = 0
+    requests: u64 = 0
+    explicit_empty: u64 = 0
+    grants: u64 = 0
+    via: u64 = 0
+    ffi: u64 = 0
+    ffi_grants: u64 = 0
+    callbacks: u64 = 0
+    test_edges: u64 = 0
+    test_requests: u64 = 0
+    test_grants: u64 = 0
+    elapsed_ns: u64 = 0
+}
+
+fn totals(inv: Inventory, readings: Vec<Reading>) -> Totals {
+    let t = Totals { eligible: inv.eligible, excluded: inv.roots.len()-inv.eligible }
+    for x in readings {
+        match x.status {
+            "complete" => t.complete += 1,
+            "partial" => t.partial += 1,
+            "unsupported" => t.unsupported += 1,
+            "failed" => t.failed += 1,
+            "timed-out" => t.timed_out += 1,
+            _ => t.not_attempted += 1,
+        }
+        if x.status == "complete" && x.caps == "[]" { t.explicit_empty += 1 }
+        if x.comparable > 0 { t.compared += 1 }
+        t.comparable += x.comparable
+        t.agreed += x.agreed
+        if x.name != "" { t.nodes += 1 }
+        t.edges += x.direct.len()
+        t.unresolved += x.unresolved.len()
+        if x.reverse > 1 { t.shared += 1 }
+        if x.depth > t.depth { t.depth = x.depth }
+        if x.cycle { t.cyclic += 1 }
+        t.requests += countList(x.caps)
+        t.test_requests += countList(x.tests)
+        t.elapsed_ns += x.elapsed_ns
+        if x.ffi { t.ffi += 1 }
+        for d in x.declarations {
+            if d.kind == "grants" { t.via += countList(d.caps) }
+            else if d.kind == "test_deps" { t.test_edges += 1; t.test_grants += countList(d.caps) }
+            else { t.grants += countList(d.caps) }
+            if d.ffi { t.ffi_grants += 1 }
+            t.callbacks += countList(d.callbacks)
+        }
+    }
+    t
+}

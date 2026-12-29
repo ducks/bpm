@@ -22,3 +22,16 @@ test "invalid option combinations fail early" {
     assert (try options(["diff","--to","a"])).is_err()
     assert (try options(["list","--output","bad"])).is_err()
 }
+
+test "upstream batches and link declarations preserve package authority" {
+    let rows = parse("Package { name: \"http\" caps: [.Net] batches: [Batch { name: \"tests\" marks: [.Test,.Leaf] include: [\"pkg/http/*.blood\"] }] unloaded: [\"pkg/http/refusals/*.blood\"] }","Package")?
+    assert field(rows[0],"caps") == ".Net"
+    assert (try parse("Package { name: \"x\" batches: [Batch { name: \"a\" caps: [] }] }","Package")).is_err()
+    let native = parse("Package { name: \"x\" ffi: .Some { value: Ffi { linux: Link { libs: [\"rt\"] } } } }","Package")?
+    assert native[0].fields.contains("ffi")
+}
+
+test "JNI indirect FFI spelling survives a metadata read" {
+    let rows = parse("Package { name: \"jni\", ffi: Ffi { symbols: [\"@indirect\"] } }","Package")?
+    assert field(rows[0],"symbols") == "@indirect"
+}

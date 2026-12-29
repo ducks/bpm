@@ -43,3 +43,7 @@ Report supported subsets, known incompatibilities, untested properties and the s
 **Exit test:** Demonstrate one bounded, verified substitution and one superficially similar candidate rejected because it misses a required property. Replacing a compiler or evidence scope must invalidate an unsupported recommendation.
 
 ---
+
+## Milestone 6 — Complete Blood Count
+
+Local implementation and baseline in docs/blood-count.md. Survey freezes a manifest inventory, compares optional native observations and produces a validated local website export. The baseline covers the pinned first-party catalog. No publication, historical trend or community-wide coverage claim.

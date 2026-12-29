@@ -1,0 +1,107 @@
+namespace bpm
+
+struct Links {
+    out: Vec<u64> = []
+    incoming: Vec<u64> = []
+    component: u64
+    height: u64 = 0
+    next: u64
+}
+
+fn reachable(graph: Vec<Links>, start: u64, reverse: bool) -> Vec<u64> {
+    let seen: Vec<bool> = []
+    for _node in graph { seen.push(false) }
+    let queue: Vec<u64> = [start]
+    seen[start] = true
+    let pos: u64 = 0
+    while pos < queue.len() {
+        let at = queue[pos]
+        pos += 1
+        let neighbors = if reverse { graph[at].incoming.clone() } else { graph[at].out.clone() }
+        for j in neighbors {
+            if !seen[j] { seen[j] = true; queue.push(j) }
+        }
+    }
+    queue
+}
+
+// Intersection of forward and reverse reachability is exactly the SCC.
+// The longest path recurrence runs only across distinct components.
+fn topology(inv: Inventory, mut xs: Vec<Reading>) -> Vec<Links> fails { Refusal } {
+    let names: Map<str,u64> = Map.new()
+    let paths: Map<str,u64> = Map.new()
+    let dirs: Vec<str> = []
+    let graph: Vec<Links> = []
+    let n = xs.len()
+    for root in inv.roots {
+        if root.group != inv.profile { continue }
+        let i = dirs.len()
+        paths.insert(root.dir.clone(),i)
+        dirs.push(root.dir.clone())
+        graph.push(Links { component: i, next: i })
+        let name = xs[i].name.clone()
+        if name == "" { continue }
+        if names.contains(name) { names.insert(name.clone(),n) }
+        else { names.insert(name.clone(),i) }
+    }
+    let edges: u64 = 0
+    for i in 0..n {
+        if (names.get(xs[i].name) ?? 0) == n { incomplete(mut xs[i],"ambiguous-name") }
+        let declarations = xs[i].declarations.clone()
+        for edge in declarations {
+            if edge.kind == "grants" { continue }
+            edges += 1
+            if edges > inv.limits.edges { fail Refusal { code: "edge-limit" } }
+            let j = if edge.source == ".Path" {
+                paths.get(std.path.normalize("${dirs[i]}/${edge.path}")) ?? n
+            } else if edge.source == "" { names.get(edge.name) ?? n } else { n }
+            if j == n || xs[j].name == "" {
+                xs[i].unresolved.push(edge.name.clone())
+                incomplete(mut xs[i],"unresolved-edge")
+            } else if edge.kind == "deps" && !graph[i].out.contains(j) {
+                graph[i].out.push(j)
+                graph[j].incoming.push(i)
+                let target = xs[j].id.clone()
+                xs[i].direct.push(move target)
+            }
+        }
+    }
+    for i in 0..n {
+        xs[i].reverse = graph[i].incoming.len()
+        let forward = reachable(graph,i,false)
+        xs[i].transitive = forward.len()-graph[i].out.len()-(if graph[i].out.contains(i) { 0 } else { 1 })
+        if graph[i].component != i || graph[i].incoming.is_empty() || forward.len() == 1 { continue }
+        let cyclic = false
+        for parent in graph[i].incoming { if forward.contains(parent) { cyclic = true } }
+        if cyclic {
+            let back = reachable(graph,i,true)
+            for j in forward {
+                if back.contains(j) { graph[j].component = i; xs[j].cycle = true }
+            }
+        }
+    }
+    for i in 0..n {
+        if graph[i].out.contains(i) { xs[i].cycle = true }
+        if xs[i].cycle { incomplete(mut xs[i],"dependency-cycle") }
+    }
+    for _round in 0..n {
+        let changed = false
+        for offset in 0..n {
+            let i = n-1-offset
+            let parent = graph[i].component
+            let children = graph[i].out.clone()
+            for j in children {
+                let child = graph[j].component
+                let h = graph[child].height+1
+                if child != parent && graph[parent].height < h {
+                    graph[parent].height = h
+                    graph[parent].next = child
+                    changed = true
+                }
+            }
+        }
+        if !changed { break }
+    }
+    for i in 0..n { xs[i].depth = graph[graph[i].component].height }
+    graph
+}

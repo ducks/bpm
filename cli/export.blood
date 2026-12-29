@@ -1,0 +1,151 @@
+namespace bpm
+
+// SHA-256 of sorted id/name/manifest-hash triples reviewed against the pinned distribution.
+const PUBLIC_NAMES: str = "2f88d11767bc4376f48978f6d0a82c0a79f24dea69c1f45acb414261e81c5fe3"
+
+@derive(std.Json)
+struct Site {
+    schema: u64 = 1
+    population: str
+    revision: str
+    source: str
+    native: str
+    inventory: str
+    extractor: str
+    observed: u64
+    excluded: u64
+    packages: Vec<Reading>
+}
+
+@derive(std.Json)
+struct FileSeal {
+    path: str
+    blake3: str
+}
+
+@derive(std.Json)
+struct Publication {
+    schema: u64 = 1
+    study: str = "blood-count"
+    population: str
+    observed: u64
+    files: Vec<FileSeal> = []
+}
+
+fn checkedSite(site: Site) -> Study fails { Refusal } {
+    let synthetic = site.population == "synthetic"
+    if site.schema != 1 || site.observed == 0 || !digestOk(site.inventory) || !digestOk(site.source) ||
+        (site.native != "" && !digestOk(site.native)) || (site.extractor != EXTRACTOR && !digestOk(site.extractor)) ||
+        site.packages.is_empty() || site.packages.len() > 1000 || site.excluded > 1500 ||
+        (synthetic && site.revision != "local") ||
+        (!synthetic && (site.population != "first-party" || site.excluded != 70 || site.source != PIN_TREE || site.revision != UPSTREAM)) {
+        fail Refusal { code: "unapproved-population" }
+    }
+    let inv = Inventory { profile: site.population.clone(), revision: site.revision.clone(), source: site.source.clone(),
+        native: site.native.clone(), extractor: site.extractor.clone(), eligible: site.packages.len(),
+        limits: Limits { files: 20000, bytes: 536870912, depth: 32, edges: 20000, timeout_ms: 2000, output_bytes: 16777216 } }
+    let ids: Vec<str> = []
+    let names: Vec<str> = []
+    let triples: Vec<str> = []
+    for x in site.packages {
+        if !digestOk(x.id) || !digestOk(x.digest) || !nameOk(x.name) || ids.contains(x.id) || names.contains(x.name) ||
+            (synthetic && (!x.name.starts_with("p") || x.name.len() > 5 || !releaseVersion("1.0.${x.name[1..x.name.len()]}"))) ||
+            (x.status != "complete" && x.status != "partial") || !x.unresolved.is_empty() ||
+            !"agreement representation-difference unsupported-comparison unresolved-disagreement".split(" ").contains(x.comparison) ||
+            (x.status == "complete") != x.reasons.is_empty() || (x.caps == "") != x.reasons.contains("omitted-caps") ||
+            (x.comparison == "unsupported-comparison") != (x.comparable == 0) ||
+            (x.comparison == "unresolved-disagreement") != (x.agreed != x.comparable) ||
+            x.comparable > 3 || x.agreed > x.comparable || x.elapsed_ns > 60000000000 {
+            fail Refusal { code: "invalid-public-row" }
+        }
+        for reason in x.reasons {
+            if reason != "omitted-caps" && reason != "dependency-cycle" { fail Refusal { code: "private-diagnostic" } }
+        }
+        for caps in [x.caps.clone(),x.tests.clone()] {
+            if caps != "" && caps != "[]" && !pulseCaps(caps) { fail Refusal { code: "invalid-capabilities" } }
+        }
+        ids.push(x.id.clone())
+        names.push(x.name.clone())
+        triples.push("${x.id} ${x.name} ${x.digest}\n")
+        inv.roots.push(Root { id: x.id.clone(), dir: x.id.clone(), digest: x.digest.clone(), group: site.population.clone() })
+    }
+    triples.sort()
+    let data = std.bytes.Bytes.new()
+    data.push_str(std.text.join(triples,""))
+    if !synthetic && std.enc.hex_32(std.crypto.sha256(data.view_of())) != PUBLIC_NAMES { fail Refusal { code: "unreviewed-identities" } }
+    let xs = site.packages.clone()
+    for x in site.packages {
+        for d in x.declarations {
+            if d.source != "" || d.path != "" || d.callbacks != "" || !names.contains(d.name) ||
+                (d.kind != "deps" && d.kind != "test_deps") || (d.caps != "" && d.caps != "[]" && !pulseCaps(d.caps)) {
+                fail Refusal { code: "invalid-public-edge" }
+            }
+        }
+    }
+    for i in 0..xs.len() {
+        xs[i].direct = []
+        xs[i].cycle = false
+    }
+    let graph = topology(inv,mut xs)?
+    if std.json.encode(xs) != std.json.encode(site.packages) { fail Refusal { code: "graph-mismatch" } }
+    let summary = totals(inv,xs)
+    summary.excluded = site.excluded
+    Study { campaign: Campaign { inventory: move inv, started: site.observed, seal: site.inventory.clone() },
+        readings: move xs, summary: move summary, graph: move graph }
+}
+
+fn artifact(dir: str, file: str, raw: str, write: bool, mut pubdata: Publication)
+    needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    if write { exclusive("$dir/$file",raw)? }
+    else if readData("$dir/$file",16777216) != raw { fail Refusal { code: "artifact-mismatch" } }
+    pubdata.files.push(FileSeal { path: file.clone(), blake3: fingerprint(raw) })
+}
+
+// Reconstruct every byte from validated records on both publication and validation.
+fn renderSite(dir: str, site: Site, write: bool) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let s = checkedSite(site)?
+    let m = Publication { population: site.population.clone(), observed: site.observed }
+    if write { std.sys.Fs.create_dir_mode("$dir/packages",448)? }
+    if !directory("$dir/packages") { fail Refusal { code: "unsafe-pages" } }
+    artifact(dir,"packages.json",std.json.encode(site),write,mut m)?
+    artifact(dir,"summary.json",std.json.encode(s.summary),write,mut m)?
+    let graph: Vec<str> = []
+    let caps: Vec<str> = []
+    for x in site.packages {
+        artifact(dir,"packages/${x.id}.json",std.json.encode(x),write,mut m)?
+        graph.push("{\"id\":\"${x.id}\",\"direct\":${std.json.encode(x.direct)}}")
+        caps.push("{\"id\":\"${x.id}\",\"requests\":\"${x.caps}\",\"ffi\":${x.ffi},\"declarations\":${std.json.encode(x.declarations)}}")
+    }
+    artifact(dir,"graph.json","{\"schema\":1,\"nodes\":[${std.text.join(graph,",")}]}",write,mut m)?
+    artifact(dir,"capabilities.json","{\"schema\":1,\"packages\":[${std.text.join(caps,",")}]}",write,mut m)?
+    artifact(dir,"compatibility.json","{\"schema\":1,\"value\":null,\"coverage\":\"unavailable\",\"reason\":\"no-matched-pulse-cohort\"}",write,mut m)?
+    artifact(dir,"changes.json","{\"schema\":1,\"value\":null,\"coverage\":\"unavailable\",\"reason\":\"single-baseline\"}",write,mut m)?
+    artifact(dir,"schema.json","{\"schema\":1,\"units\":{\"observed\":\"unix-seconds\",\"elapsed_ns\":\"nanoseconds\",\"depth\":\"component-edges\"},\"id\":\"blake3-relative-root\",\"drilldown\":\"packages/{id}.json\",\"unavailable\":null}",write,mut m)?
+    artifact(dir,"methodology.md","Serial bounded manifest inspection. Complete means supported metadata with explicit caps and resolved declarations. Compare name, regular dependencies and explicit caps with native info. See packages.json for observations and packages/ID.json for drill-down. elapsed_ns measures inspection in nanoseconds. No runtime verdict.\n",write,mut m)?
+    artifact(dir,"report.md",lab(s),write,mut m)?
+    let manifest = std.json.encode(m)
+    artifact(dir,"manifest.json",manifest,write,mut m)?
+    let top = std.sys.Fs.list_lossless(dir)?
+    let pages = std.sys.Fs.list_lossless("$dir/packages")?
+    if !top.invalid.is_empty() || !pages.invalid.is_empty() || pages.entries.len() != site.packages.len() ||
+        top.entries.len()+pages.entries.len() != m.files.len()+1 { fail Refusal { code: "unexpected-artifacts" } }
+}
+
+fn validateExport(dir: str) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let raw = metadataFile("$dir/packages.json",16777216)?
+    let site: Site = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-publication" } }
+    renderSite(dir,site,false)?
+}
+
+fn exportSurvey(o: Options, s: Study) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let inv = s.campaign.inventory.clone()
+    let synthetic = o.flags.contains("--synthetic")
+    if inv.profile != (if synthetic { "stress" } else { "first-party" }) { fail Refusal { code: "profile-not-public" } }
+    let site = Site { population: if synthetic { "synthetic" } else { "first-party" }, revision: inv.revision.clone(),
+        source: inv.source.clone(), native: inv.native.clone(), inventory: s.campaign.seal.clone(), extractor: inv.extractor.clone(),
+        observed: s.campaign.started, excluded: s.summary.excluded, packages: s.readings.clone() }
+    let _ = checkedSite(site)?
+    requireNew(o.output,o.before)?
+    renderSite(o.output,site,true)?
+    validateExport(o.output)?
+}

@@ -82,6 +82,8 @@ fn quoted(mut c: Cursor, key: str) -> str fails { Bad } {
     let s = c.text[start..c.pos].clone()
     c.pos += 1
     if key == "url" { return std.enc.hex_32(std.hash.blake3(s)) }
+    if key == "c_flags" || key == "ld_flags" || key == "libs" { return "opaque-flag" }
+    if key == "symbols" && s == "@indirect" { return "@indirect" }
     if !safe(s) || s.starts_with("/") || s.contains("://") ||
         ("name deps via".split(" ").contains(key) && !nameOk(s)) {
         fail Bad { offset: start }
@@ -101,7 +103,7 @@ fn field(r: Record, key: str) -> str {
 
 fn permits(tag: str, k: str) -> bool {
     let keys = match tag {
-        "Package" => "name version entry src caps test_caps deps test_deps grants toolchain ffi",
+        "Package" => "name version entry src caps test_caps deps test_deps grants toolchain ffi batches unloaded",
         "Workspace" => "members grants toolchain",
         "Dep" => "name source caps allow_ffi allow_callbacks",
         "Grant" => "via caps allow_ffi allow_callbacks",
@@ -109,7 +111,9 @@ fn permits(tag: str, k: str) -> bool {
         "LockedDep" => "name url version ref rev commit hash path deps test_only caps allow_ffi allow_callbacks",
         ".Path" => "path",
         ".Git" => "url branch tag rev path hash",
-        "Ffi" => "symbols",
+        "Ffi" => "symbols common linux macos windows",
+        "Link" => "libs frameworks c_sources include_dirs c_flags ld_flags",
+        "Batch" => "name include exclude marks",
         _ => "",
     }
     keys.split(" ").contains(k)
@@ -120,7 +124,11 @@ fn values(mut c: Cursor, key: str) -> str fails { Bad } {
     let items: Vec<str> = []
     while !take(mut c, 93) {
         if items.len() >= 128 { fail Bad { offset: c.pos } }
-        if key == "caps" || key == "test_caps" {
+        if key == "marks" {
+            let mark = word(mut c)?
+            if mark != ".Test" && mark != ".Leaf" { fail Bad { offset: c.pos } }
+            items.push(move mark)
+        } else if key == "caps" || key == "test_caps" {
             let cap = word(mut c)?
             if !".Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ").contains(cap) {
                 fail Bad { offset: c.pos }
@@ -145,12 +153,35 @@ fn record(mut c: Cursor, tag: str, group: str, mut rows: Vec<Record>) -> Record 
         if !permits(tag,k) || r.fields.contains(k) { fail Bad { offset: start } }
         expect(mut c,58)?
         let v = ""
-        if k == "source" || k == "ffi" {
+        if k == "batches" {
+            expect(mut c,91)?
+            let count: u64 = 0
+            while !take(mut c,93) {
+                if word(mut c)? != "Batch" || count >= 128 { fail Bad { offset: start } }
+                let batch = record(mut c,"Batch",k,mut rows)?
+                if field(batch,"name") == "" { fail Bad { offset: start } }
+                count += 1
+                let _ = take(mut c,44)
+            }
+        } else if tag == "Ffi" && k != "symbols" {
+            if word(mut c)? != "Link" { fail Bad { offset: start } }
+            let _ = record(mut c,"Link",k,mut rows)?
+        } else if tag == "Link" || tag == "Batch" && k != "name" || k == "unloaded" {
+            v = values(mut c,k)?
+        } else if k == "source" || k == "ffi" {
             v = word(mut c)?
+            let wrapped = k == "ffi" && v == ".Some"
+            if wrapped {
+                expect(mut c,123)?
+                if word(mut c)? != "value" { fail Bad { offset: start } }
+                expect(mut c,58)?
+                v = word(mut c)?
+            }
             if k == "ffi" && v != "Ffi" { fail Bad { offset: start } }
             if k == "source" && v != ".Git" && v != ".Path" && v != ".Blood" { fail Bad { offset: start } }
             if v != ".Blood" {
                 let sub = record(mut c,v,k,mut rows)?
+                if wrapped { let _ = take(mut c,44); expect(mut c,125)? }
                 for key in sub.fields.keys_view() { r.fields.insert(key.clone(), field(sub,key)) }
             }
         } else if (k == "deps" && tag != "LockedDep") || k == "test_deps" || k == "grants" {

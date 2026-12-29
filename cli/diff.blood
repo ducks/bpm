@@ -8,6 +8,8 @@ struct Change {
 
 @derive(std.Json)
 struct Report {
+    @std.Json(omit_empty: true) survey: Option<Totals> = .None
+    @std.Json(omit_empty: true) observation: Option<Reading> = .None
     @std.Json(omit_empty: true) donors: Vec<Verdict> = []
     @std.Json(omit_empty: true) pulse: Option<PulseReport> = .None
     @std.Json(omit_empty: true) listings: Vec<Listing> = []
@@ -38,7 +40,7 @@ fn valid(g: Graph) -> bool {
         if "request test-request grant locked via".split(" ").contains(f.kind) && !caps.contains(f.value) { return false }
         if f.kind.ends_with("ffi") && f.value != "true" && f.value != "false" { return false }
         if f.kind == "node" && g.gaps.is_empty() && !has(g,"request",f.owner,"","") { return false }
-        if !safeText(f.owner) || !safeText(f.target) || !safeText(f.value) || !safeText(f.route) ||
+        if !safeText(f.owner) || !safeText(f.target) || (!safeText(f.value) && !(f.kind == "ffi-symbol" && f.value == "@indirect")) || !safeText(f.route) ||
            !safeText(f.evidence) || !safe(f.kind) { return false }
     }
     for s in g.gaps { if !safeText(s) { return false } }

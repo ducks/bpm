@@ -18,6 +18,12 @@ fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Clock, std.sys.Fs,
     if o.cmd == "pulse" || o.cmd == "upgrade" {
         return preview(o,mut r,(std.time.wall_ns() / 1000000000).to_u64())
     }
+    if o.cmd == "survey" {
+        return survey(o,mut r) catch {
+            Refusal { code } => finish(mut r,4,code),
+            std.sys.IoError { .. } => finish(mut r,5,"survey-io"),
+        }
+    }
     if o.cmd == "equivalent" { return equivalent(o,mut r,(std.time.wall_ns() / 1000000000).to_u64()) }
     if bankVerb(o.cmd,o.flags.contains("--index")) {
         return bank(o,mut r) catch {

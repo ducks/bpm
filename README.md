@@ -159,3 +159,16 @@ nix run . -- equivalent --from rust bloodwork \
 ```
 
 The corrected port matched 11 cases. The P90 variant failed two, including the nine-zeros-and-a-one example where P95 must be one. The command recommends retaining the original when evidence is missing, stale or outside the requested scope. It makes no edits and executes no imported code. See docs/donor.md for the exact boundaries, compiler selection and replay.
+
+## Blood Count
+
+Run a local, read-only inventory of a supplied Blood source snapshot. See docs/blood-count.md for the measured first-party cohort, native comparison, reproducible Nix commands and release advice. The file contract is in docs/schema.md.
+
+```sh
+nix develop
+make survey-test survey-smoke
+build/bpm survey show build/survey-smoke --json
+build/bpm survey explain build/survey-smoke report
+```
+
+For a full measurement supply BLOOD_SRC and the matching BLOOD_ARCHIVE to make survey-integration. Use new run and export directories. Exit 3 carries usable partial results. The CLI never builds surveyed code. Live compatibility tests use the separate opt-in Pulse workflow.

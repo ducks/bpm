@@ -1,0 +1,180 @@
+namespace bpm
+
+const UPSTREAM: str = "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+const EXTRACTOR: str = "blood-count-1"
+const BASELINE: str = "3c0e77683b6d7144aea05c24d04d866c7fdd682c"
+
+fn surveyOptions(args: Vec<str>) -> Options fails { Bad } {
+    let o = Options { cmd: "survey" }
+    let i: u64 = 0
+    let started = false
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--json" || a == "--offline" { continue }
+        if a == "--help" || a == "-h" { return Options { cmd: "help" } }
+        if !started && a == "survey" { started = true; continue }
+        if !a.starts_with("-") && a != "" {
+            if o.arg == "" { o.arg = a.clone() }
+            else if o.before == "" { o.before = a.clone() }
+            else if o.after == "" { o.after = a.clone() }
+            else { fail Bad { offset: i } }
+            continue
+        }
+        if o.flags.contains(a) { fail Bad { offset: i } }
+        if a == "--resume" || a == "--synthetic" { o.flags.insert(a.clone(),"yes"); continue }
+        if !"--source --profile --output --native --revision --extractor --files --bytes --depth --edges --take --timeout-ms --output-bytes --size --shape".split(" ").contains(a) ||
+            i == args.len() || args[i] == "" || args[i].starts_with("-") { fail Bad { offset: i } }
+        o.flags.insert(a.clone(),args[i].clone())
+        i += 1
+    }
+    o.output = o.flags.get("--output") ?? ""
+    o.base = o.flags.get("--source") ?? ""
+    let scan = o.arg == "plan" || o.arg == "run"
+    if !"plan run show explain compare export report validate generate".split(" ").contains(o.arg) ||
+        (scan && o.base == "") || (scan || o.arg == "generate") == (o.before != "") ||
+        (o.arg == "explain" || o.arg == "compare") != (o.after != "") ||
+        (o.arg != "plan" && "run export generate".split(" ").contains(o.arg) != (o.output != "")) ||
+        (o.flags.contains("--resume") && o.arg != "run") || (o.flags.contains("--synthetic") && o.arg != "export") {
+        fail Bad { offset: i }
+    }
+    for key in o.flags.keys_view() {
+        if key == "--output" || key == "--synthetic" { continue }
+        if key == "--size" || key == "--shape" {
+            if o.arg != "generate" { fail Bad { offset: i } }
+        } else if !scan || (key == "--take" && o.arg != "run") { fail Bad { offset: i } }
+    }
+    o
+}
+
+fn numberOption(o: Options, key: str, fallback: u64, limit: u64) -> u64 fails { Refusal } {
+    let n = std.num.parse_u64(o.flags.get(key) ?? "$fallback") ?? 0
+    if n == 0 || n > limit { fail Refusal { code: "invalid-survey-limit" } }
+    n
+}
+
+fn fingerprint(text: str) -> str { std.enc.hex_32(std.hash.blake3(text)) }
+
+@derive(std.Json, Eq)
+struct Limits {
+    files: u64
+    bytes: u64
+    depth: u64
+    edges: u64
+    timeout_ms: u64
+    output_bytes: u64
+}
+
+@derive(std.Json)
+struct Root {
+    id: str
+    dir: str
+    group: str
+    digest: str
+}
+
+@derive(std.Json)
+struct Inventory {
+    schema: u64 = 1
+    profile: str
+    revision: str
+    extractor: str
+    bpm: str = BASELINE
+    compiler: str = "0.0.23"
+    platform: str = "x86_64-linux"
+    limits: Limits
+    source: str = ""
+    native: str = ""
+    eligible: u64 = 0
+    files: u64 = 0
+    bytes: u64 = 0
+    roots: Vec<Root> = []
+    catalog: Vec<str> = []
+}
+
+fn population(profile: str, path: str) -> str {
+    if profile != "first-party" { return profile.clone() }
+    if path == "pkg/ui/examples" || path == "pkg/bsqlite/oracle/acid" || path == "pkg/abi/export_tests" || path.starts_with("examples/") { return "example-test" }
+    if path.starts_with("pkg/") { return "first-party" }
+    if path == "std" { return "standard-library" }
+    if path.starts_with("apps/") { return "application" }
+    if path.starts_with("bench/") { return "benchmark" }
+    if path == "compiler" || path == "docs" { return "workspace" }
+    "other-root-or-tool"
+}
+
+// Hash the entire supplied snapshot except Git administration. Never follow links.
+fn collect(base: str, dir: str, depth: u64, mut inv: Inventory, mut hashes: Vec<str>)
+    needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    if depth > inv.limits.depth || dir.len() > 1024 { fail Refusal { code: "tree-depth-limit" } }
+    let here = "$base/$dir"
+    let listing = std.sys.Fs.list_lossless(here)?
+    if !listing.invalid.is_empty() { fail Refusal { code: "invalid-filename" } }
+    let names: Vec<str> = []
+    for entry in listing.entries { if entry.name != ".git" { names.push(entry.name.clone()) } }
+    names.sort()
+    for name in names {
+        let rel = if dir == "." { name.clone() } else { "$dir/$name" }
+        let path = "$here/$name"
+        let st = std.sys.Fs.lstat(path)?
+        inv.files += 1
+        if inv.files > inv.limits.files { fail Refusal { code: "file-limit" } }
+        if st.kind is .Dir {
+            collect(base,rel,depth+1,mut inv,mut hashes)?
+        } else {
+            if !(st.kind is .File) { fail Refusal { code: "unsafe-source-entry" } }
+            if st.len > 8388608 || st.len > inv.limits.bytes-inv.bytes { fail Refusal { code: "byte-limit" } }
+            let raw = std.sys.Fs.read_regular_bounded_nofollow(path,8388608)?
+            inv.bytes += raw.len()
+            let hash = std.enc.hex_32(std.crypto.sha256(raw.view_of()))
+            let id = fingerprint(dir)
+            hashes.push("${fingerprint(rel)}$hash")
+            if name == "package.blood" {
+                if inv.roots.len() >= 1500 { fail Refusal { code: "inventory-limit" } }
+                let group = population(inv.profile,dir)
+                if group == inv.profile { inv.eligible += 1 }
+                inv.roots.push(Root { id: move id, dir: dir.clone(), group: move group, digest: move hash })
+            }
+        }
+    }
+}
+
+fn freeze(o: Options) -> Inventory needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let profile = o.flags.get("--profile") ?? "smoke"
+    if !"first-party smoke dogfood stress third-party".split(" ").contains(profile) || !directory(o.base) {
+        fail Refusal { code: "invalid-profile-or-source" }
+    }
+    let rev = o.flags.get("--revision") ?? "local"
+    if rev != "local" && !revision(rev) { fail Refusal { code: "invalid-revision" } }
+    let limits = Limits { files: numberOption(o,"--files",20000,50000)?, bytes: numberOption(o,"--bytes",536870912,1073741824)?,
+        depth: numberOption(o,"--depth",32,64)?, edges: numberOption(o,"--edges",10000,20000)?,
+        timeout_ms: numberOption(o,"--timeout-ms",2000,60000)?, output_bytes: numberOption(o,"--output-bytes",16777216,33554432)? }
+    let inv = Inventory { profile: profile.clone(), revision: move rev, limits: limits.clone(), extractor: o.flags.get("--extractor") ?? EXTRACTOR }
+    if !nameOk(inv.extractor) && !digestOk(inv.extractor) { fail Refusal { code: "invalid-extractor" } }
+    let hashes: Vec<str> = []
+    collect(o.base,".",0,mut inv,mut hashes)?
+    inv.source = fingerprint(std.text.join(hashes,""))
+    if profile == "first-party" && directory("${o.base}/pkg") {
+        let guide = readData("${o.base}/pkg/README.md",131072)
+        for line in guide.split("\n") {
+            if !line.starts_with("- `") { continue }
+            let parts = line.split(":")
+            let fields = parts[0].split("`")
+            let i: u64 = 1
+            while i < fields.len() {
+                if nameOk(fields[i]) && !inv.catalog.contains(fields[i]) { inv.catalog.push(fields[i].clone()) }
+                i += 2
+            }
+        }
+        inv.catalog.sort()
+    }
+    if o.flags.contains("--native") {
+        let dir = o.flags.get("--native") ?? ""
+        if !directory(dir) { fail Refusal { code: "unsafe-native-records" } }
+        let refs = Inventory { profile: "references", revision: "local", extractor: EXTRACTOR, limits: move limits }
+        let files: Vec<str> = []
+        collect(dir,".",0,mut refs,mut files)?
+        inv.native = fingerprint(std.text.join(files,""))
+    }
+    inv
+}

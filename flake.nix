@@ -21,6 +21,7 @@
           bash tests/replay.sh
           bash tests/bank.sh
           bash tests/donor.sh
+          bash tests/survey.sh
           bash tests/pulse.sh
         '';
         installPhase = ''

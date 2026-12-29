@@ -1,0 +1,261 @@
+namespace bpm
+
+const PIN_TREE: str = "341a32e4696a4722ba626b6368b07a3ccb5f289bf70dadc01cfac8929fad91b1"
+
+@derive(std.Json)
+struct Campaign {
+    inventory: Inventory
+    started: u64
+    seal: str
+}
+
+@derive(std.Json)
+struct Attempt {
+    seal: str
+    reading: Reading
+}
+
+struct Study {
+    campaign: Campaign
+    readings: Vec<Reading> = []
+    summary: Totals = Totals {}
+    graph: Vec<Links> = []
+}
+
+fn requireNew(dir: str, source: str) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let parent = std.path.parent(dir) ?? "."
+    let leaf = std.path.file_name(dir) ?? ""
+    if !directory(parent) || leaf == "" || !absent(dir) { fail Refusal { code: "unsafe-output" } }
+    if source != "" {
+        let real = std.sys.Fs.resolve(source)?
+        let base = std.sys.Fs.resolve(if parent == "" { "." } else { parent.clone() })?
+        if real == "/" || base == real || base.starts_with("$real/") { fail Refusal { code: "output-inside-source" } }
+    }
+    std.sys.Fs.create_dir_mode(dir,448)?
+}
+
+fn campaignAt(dir: str) -> Campaign needs { std.sys.Fs } fails { Refusal } {
+    let raw = metadataFile("$dir/inventory.json",4194304)?
+    let c: Campaign = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-inventory" } }
+    if c.inventory.schema != 1 || c.inventory.roots.len() > 1500 || std.json.encode(c) != raw ||
+        fingerprint(std.json.encode(c.inventory)) != c.seal { fail Refusal { code: "invalid-inventory" } }
+    let ids: Map<str,bool> = Map.new()
+    let count: u64 = 0
+    for root in c.inventory.roots {
+        if root.id != fingerprint(root.dir) || ids.contains(root.id) || !digestOk(root.digest) { fail Refusal { code: "invalid-identity" } }
+        ids.insert(root.id.clone(),true)
+        if root.group == c.inventory.profile { count += 1 }
+    }
+    if count != c.inventory.eligible { fail Refusal { code: "inventory-total" } }
+    c
+}
+
+fn measure(o: Options, c: Campaign) needs { std.sys.Fs, std.sys.Clock } fails { Refusal, std.sys.IoError } {
+    let take = numberOption(o,"--take",1500,1500)?
+    let done: u64 = 0
+    let spent: u64 = 0
+    for root in c.inventory.roots {
+        if root.group != c.inventory.profile { continue }
+        let file = "${o.output}/${root.id}.json"
+        if !absent(file) { spent += metadataFile(file,1048576)?.len(); continue }
+        if done >= take { break }
+        let x = Reading { id: root.id.clone(), digest: root.digest.clone() }
+        let timer = std.time.Timer.start()
+        readRoot(o,root,mut x)
+        x.elapsed_ns = timer.elapsed_ns()
+        if x.elapsed_ns > c.inventory.limits.timeout_ms*1000000 {
+            x = Reading { id: root.id.clone(), digest: root.digest.clone(), status: "timed-out", elapsed_ns: x.elapsed_ns }
+        }
+        let seal = fingerprint("${c.seal}\n${std.json.encode(x)}")
+        let raw = std.json.encode(Attempt { seal: move seal, reading: move x })
+        spent += raw.len()
+        if spent > c.inventory.limits.output_bytes { fail Refusal { code: "observation-output-limit" } }
+        publishFile(file,raw)?
+        done += 1
+    }
+}
+
+fn loadStudy(dir: str) -> Study needs { std.sys.Fs } fails { Refusal } {
+    let s = Study { campaign: campaignAt(dir)? }
+    let spent: u64 = 0
+    for root in s.campaign.inventory.roots {
+        if root.group != s.campaign.inventory.profile { continue }
+        let file = "$dir/${root.id}.json"
+        if absent(file) {
+            s.readings.push(Reading { id: root.id.clone(), digest: root.digest.clone(), status: "not-attempted" })
+            continue
+        }
+        let raw = metadataFile(file,1048576)?
+        spent += raw.len()
+        if spent > 33554432 { fail Refusal { code: "output-limit" } }
+        let attempt: Attempt = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-observation" } }
+        let x = attempt.reading.clone()
+        if x.id != root.id || x.digest != root.digest || std.json.encode(attempt) != raw ||
+            attempt.seal != fingerprint("${s.campaign.seal}\n${std.json.encode(x)}") ||
+            !"complete partial failed unsupported timed-out".split(" ").contains(x.status) ||
+            (x.name != "" && !nameOk(x.name)) || !x.direct.is_empty() || x.comparable > 3 || x.agreed > x.comparable {
+            fail Refusal { code: "invalid-observation" }
+        }
+        s.readings.push(move x)
+    }
+    s.graph = topology(s.campaign.inventory,mut s.readings)?
+    s.summary = totals(s.campaign.inventory,s.readings)
+    s
+}
+
+fn fraction(a: u64, b: u64) -> str {
+    if b == 0 { return "unavailable (0/0)" }
+    let tenths = (a*1000+b/2)/b
+    "$a/$b (${tenths/10}.${tenths%10}%)"
+}
+
+fn lab(s: Study) -> str {
+    let t = s.summary.clone()
+    let inv = s.campaign.inventory.clone()
+    let text = "# Blood Count — A survey of the Blood package ecosystem\n\nblood-count (provisional) • ${inv.profile} • UTC epoch ${s.campaign.started}\n\n"
+    text.push("Revision ${inv.revision} • snapshot ${inv.source} • inventory ${s.campaign.seal}\n\n")
+    text.push("BPM ${inv.bpm} + ${inv.extractor} • Blood ${inv.compiler} • ${inv.platform}\n\n")
+    text.push("## Coverage\n\n${t.eligible} eligible manifests, ${t.excluded} excluded. Complete ${fraction(t.complete,t.eligible)}, ${t.eligible-t.complete} incomplete. ")
+    text.push("Compared ${fraction(t.compared,t.eligible)}, ${t.eligible-t.compared} unverified. Agreement ${fraction(t.agreed,t.comparable)} on comparable fields, ${t.eligible*3-t.comparable} unknown.\n\n")
+    text.push("Partial ${t.partial}, unsupported ${t.unsupported}, failed ${t.failed}, timed out ${t.timed_out}, pending ${t.not_attempted}.\n\n")
+    if !inv.catalog.is_empty() {
+        let listed: Vec<str> = []
+        let absentNames: Vec<str> = []
+        for x in s.readings {
+            if inv.catalog.contains(x.name) { listed.push(x.name.clone()) }
+            else if x.name != "" { absentNames.push(x.name.clone()) }
+        }
+        let outside: Vec<str> = []
+        for name in inv.catalog { if !listed.contains(name) { outside.push(name.clone()) } }
+        text.push("Catalog names ${inv.catalog.len()}, eligible matches ${listed.len()}. Outside cohort [${std.text.join(outside,", ")}]. Absent from catalog [${std.text.join(absentNames,", ")}].\n\n")
+    }
+    text.push("Inspection covers manifest declarations. Comparison checks package name, regular dependencies and explicit caps. An omitted field stays unknown even when native info returns an empty list.\n\n")
+    text.push("## Blood Types\n\n${t.nodes} named nodes, ${t.edges} resolved regular edges, ${t.test_edges} separate test declarations, ${t.unresolved} unresolved. ")
+    text.push("${t.shared} shared children, ${t.cyclic} cyclic nodes. Depth ${t.depth} edges across components. Rankings cover resolved declarations only.\n\n")
+    for mode in "reverse depth".split(" ") {
+        if mode == "depth" && t.cyclic > 0 { continue }
+        let seen: Vec<u64> = []
+        let limit: u64 = if mode == "reverse" { 5 } else { 3 }
+        for _rank in 0..limit {
+            let best: u64 = 0
+            let at: u64 = 0
+            for i in 0..s.readings.len() {
+                let score = if mode == "reverse" { s.readings[i].reverse } else { s.readings[i].depth }
+                if score > best && !seen.contains(i) { best = score; at = i }
+            }
+            if best == 0 { break }
+            seen.push(at)
+            text.push("- $mode $best • ${s.readings[at].name}")
+            if mode == "depth" {
+                at = s.graph[at].component
+                for _step in 0..best {
+                    at = s.graph[at].next
+                    text.push(" → ${s.readings[at].name}")
+                }
+            }
+            text.push("\n")
+        }
+    }
+    text.push("\n## White Cell Count\n\n${t.requests} declared requests, ${t.grants} edge grants, ${t.via} via grants, ${t.ffi} FFI declarations, ${t.ffi_grants} FFI permissions, ${t.callbacks} callback permissions. ")
+    text.push("${t.explicit_empty} complete explicit empty request sets. Declarations cannot establish runtime safety.\n\n")
+    for x in s.readings {
+        if x.status != "complete" || x.comparable != x.agreed {
+            text.push("- ${x.id} ${x.name} ${x.status} ${std.text.join(x.reasons,",")} ${x.comparison}\n")
+        }
+    }
+    text
+}
+
+fn compareStudies(a: Study, b: Study, mut r: Response) fails { Refusal } {
+    let left = a.campaign.inventory.clone()
+    let right = b.campaign.inventory.clone()
+    if left.profile != right.profile || left.extractor != right.extractor || left.platform != right.platform ||
+        left.compiler != right.compiler || left.limits != right.limits || left.bpm != right.bpm {
+        fail Refusal { code: "incompatible-campaigns" }
+    }
+    if left.revision != right.revision { r.data.lines.push("source revision changed") }
+    if left.source != right.source { r.data.lines.push("source snapshot changed") }
+    if left.native != right.native { r.data.lines.push("comparison evidence changed") }
+    for x in a.readings {
+        let found = false
+        for y in b.readings {
+            if x.id != y.id { continue }
+            found = true
+            if x.digest != y.digest { r.data.lines.push("updated ${x.id} ${x.name}") }
+            if x.comparison != y.comparison { r.data.lines.push("${x.id} comparison ${x.comparison} -> ${y.comparison}") }
+            if x.direct != y.direct && x.name != "" && y.name != "" {
+                if x.unresolved.is_empty() && y.unresolved.is_empty() { r.data.lines.push("${x.name} resolved edges changed") }
+                else { r.coverage.push("resolution-unknown-${x.id}") }
+            }
+            if x.status != y.status { r.data.lines.push("${x.id} ${x.status} -> ${y.status}") }
+            if y.name == "" || x.name == "" { r.coverage.push("unknown-${x.id}"); continue }
+            if x.tests != y.tests { r.data.lines.push("${x.name} test requests ${x.tests} -> ${y.tests}") }
+            if x.ffi != y.ffi { r.data.lines.push("${x.name} FFI declaration ${x.ffi} -> ${y.ffi}") }
+            if x.caps != y.caps { r.data.lines.push("${x.name} requests ${x.caps} -> ${y.caps}") }
+            for edge in x.declarations {
+                if !y.declarations.contains(edge) { r.data.lines.push("removed ${x.name} -> ${edge.name} ${edge.kind} grants=${edge.caps} ffi=${edge.ffi} callbacks=${edge.callbacks}") }
+            }
+            for edge in y.declarations {
+                if !x.declarations.contains(edge) { r.data.lines.push("added ${y.name} -> ${edge.name} ${edge.kind} grants=${edge.caps} ffi=${edge.ffi} callbacks=${edge.callbacks}") }
+            }
+        }
+        if !found { r.data.lines.push("removed ${x.id}") }
+    }
+    for y in b.readings {
+        let found = false
+        for x in a.readings { if y.id == x.id { found = true } }
+        if !found { r.data.lines.push("added ${y.id}") }
+    }
+    r.data.lines.push("Declaration changes only • runtime authority unknown")
+}
+
+fn survey(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Clock } fails { Refusal, std.sys.IoError } {
+    if o.arg == "generate" { generateSurvey(o)?; return 0 }
+    if o.arg == "validate" { validateExport(o.before)?; r.data.lines.push("Validated survey"); return 0 }
+    let dir = o.before.clone()
+    if o.arg == "plan" || o.arg == "run" {
+        let inv = freeze(o)?
+        let seal = fingerprint(std.json.encode(inv))
+        if o.arg == "plan" {
+            r.data.lines.push("${inv.profile} ${inv.eligible} inspections, ${inv.roots.len()-inv.eligible} excluded, serial, output=${o.output}, limits=${std.json.encode(inv.limits)}")
+            r.data.lines.push("snapshot=${inv.source} inventory=$seal native=${inv.native}")
+            if inv.native == "" { r.data.lines.push("No independent native records supplied") }
+            if inv.eligible == 0 { return finish(mut r,3,"empty-population") }
+            return 0
+        }
+        dir = o.output.clone()
+        if o.flags.contains("--resume") {
+            if campaignAt(dir)?.seal != seal { fail Refusal { code: "resume-mismatch" } }
+        } else {
+            requireNew(dir,o.base)?
+            let c = Campaign { inventory: inv.clone(), started: (std.time.wall_ns()/1000000000).to_u64(), seal: seal.clone() }
+            publishFile("$dir/inventory.json",std.json.encode(c))?
+        }
+        measure(o,campaignAt(dir)?)?
+        if fingerprint(std.json.encode(freeze(o)?)) != seal { fail Refusal { code: "snapshot-changed-during-run" } }
+    }
+    let s = loadStudy(dir)?
+    if o.arg == "compare" {
+        compareStudies(s,loadStudy(o.after)?,mut r)?
+        return if r.coverage.is_empty() { 0 } else { 3 }
+    }
+    if o.arg == "export" { exportSurvey(o,s)?; r.data.lines.push("Validated local export"); return 0 }
+    if o.arg == "explain" {
+        let found = false
+        for x in s.readings {
+            if x.id == o.after || x.name == o.after {
+                if found { fail Refusal { code: "ambiguous-identity" } }
+                found = true
+                r.data.observation = .Some(x.clone())
+            }
+        }
+        if !found { fail Refusal { code: "unknown-package" } }
+        r.data.lines.push(std.json.encode(r.data.observation))
+        return 0
+    }
+    r.data.survey = .Some(s.summary.clone())
+    if o.arg == "report" { r.data.lines.push(lab(s)) }
+    else { r.data.lines.push(std.json.encode(s.summary)) }
+    if s.summary.eligible == 0 || s.summary.complete != s.summary.eligible { r.coverage.push("incomplete-survey"); return 3 }
+    0
+}
