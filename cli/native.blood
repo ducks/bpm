@@ -7,12 +7,16 @@ fn exclusive(path: str, data: str) needs { std.sys.Fs } fails { std.sys.IoError 
 }
 
 fn invoke(program: str, dir: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    invokeAt(program,dir,dir,args)
+}
+
+fn invokeAt(program: str, dir: str, home: str, args: Vec<str>) -> str needs { std.sys.Process } {
     let cmd = std.sys.command(program)
     cmd.cwd = dir.clone()
     cmd.args = args.clone()
     cmd.timeout_ns = 10000000000
-    cmd.env = .Some(["HOME=$dir","PATH=/usr/bin:/bin","BLOOD_OFFLINE=1","BLOOD_TOOLCHAIN=local",
-        "BLOOD_TOOLCHAIN_AUTO=0","BLOOD_CACHE_DIR=$dir/cache","BLOOD_CALLS=off"])
+    cmd.env = .Some(["HOME=$home","PATH=/usr/bin:/bin","BLOOD_OFFLINE=1","BLOOD_TOOLCHAIN=local",
+        "BLOOD_TOOLCHAIN_AUTO=0","BLOOD_CACHE_DIR=$home/cache","BLOOD_CALLS=off"])
     let output = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { .. } => return "",
         std.sys.IoError { .. } => return "",

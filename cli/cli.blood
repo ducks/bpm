@@ -12,6 +12,11 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   check          Validate supported metadata and grants
   snapshot --output NEW.json
   diff --from DIR|FILE --to DIR|FILE [--fail-on new-grant,ffi,unknown]
+  search [QUERY] --index FILE [--cap none|.Fs] [--pin DIGEST] [--cache DIR]
+  info NAME[@VERSION] --index FILE
+  outdated --index FILE --project ROOT --member APP
+  add NAME@VERSION --index FILE --project ROOT --member APP [--apply --grant .Fs]
+  remove NAME@VERSION --index FILE --project ROOT --member APP [--apply]
   submit --objects DIR --rev SHA --owner ID --repo ORG/PROJECT --output NEW
   validate --submission FILE --objects DIR [--index FILE]
   index --approve --submission FILE --objects DIR (--initial | --index FILE) --output NEW
@@ -26,7 +31,7 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   doctor         Probe trusted Blood 0.0.23 (BPM_BLOOD absolute path)
   init NEW       Create a package using the same compiler
   --version      Print BPM version
-Offline by default. Only doctor and init run Blood. No code runs during inspection.
+Offline by default. doctor, init, add and remove run Blood. No code runs during inspection.
 """
 
 struct Options {
@@ -45,6 +50,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
     for a in args {
         if a == "--help" || a == "-h" { return Options { cmd: "help" } }
         if a == "--json" || a == "--offline" { continue }
+        if bankVerb(a,args.contains("--index")) { return bankOptions(args,a)? }
         if circulationVerb(a) || a == "pulse" || a == "upgrade" { return namedOptions(args,a)? }
         break
     }

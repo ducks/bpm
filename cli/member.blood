@@ -1,0 +1,153 @@
+namespace bpm
+
+fn records(raw: str, tag: str) -> Vec<Record> fails { Refusal } {
+    parse(raw,tag) catch { Bad { .. } => fail Refusal { code: "unsupported-native-metadata" } }
+}
+
+fn checkMember(dir: str, src: SourceTree) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    if !directory(dir) { fail Refusal { code: "missing-installed-member" } }
+    let entries = std.sys.Fs.list_lossless(dir)?
+    if !entries.invalid.is_empty() || entries.entries.len() != src.files.len() { fail Refusal { code: "member-tree-mismatch" } }
+    for f in src.files {
+        let bytes = std.sys.Fs.read_regular_bounded_nofollow("$dir/${f.name}",65536)?
+        if (bytes.to_str() ?? "\x00") != f.text { fail Refusal { code: "member-tree-mismatch" } }
+    }
+}
+
+fn checkApp(raw: str, app: str, item: Release, linked: bool) -> Record fails { Refusal } {
+    let rows = records(raw,"Package")?
+    let top = rows[rows.len()-1].clone()
+    if field(top,"name") != app || top.fields.contains("toolchain") || top.fields.contains("src") ||
+        top.fields.contains("ffi") || rows.len() != (if linked { 2 } else { 1 }) {
+        fail Refusal { code: "requires-simple-app" }
+    }
+    if linked {
+        let dep = rows[0].clone()
+        let caps = field(dep,"caps")
+        if dep.tag != "Dep" || dep.group != "deps" || field(dep,"source") != ".Path" ||
+            field(dep,"path") != "../${item.name}" || field(dep,"name") != item.name ||
+            dep.fields.contains("allow_ffi") || dep.fields.contains("allow_callbacks") ||
+            (caps != item.caps && !(caps == "" && item.caps == "[]")) {
+            fail Refusal { code: "unexpected-native-dependency" }
+        }
+    }
+    top
+}
+
+fn checkWorkspace(raw: str, app: str, name: str) fails { Refusal } {
+    let rows = records(raw,"Workspace")?
+    let members = field(rows[0],"members").split(",")
+    if rows.len() != 1 || rows[0].fields.contains("toolchain") || members.len() != 2 ||
+        app == name || !members.contains(app) || !members.contains(name) {
+        fail Refusal { code: "requires-two-member-workspace" }
+    }
+}
+
+fn installedRelease(o: Options, catalog: Catalog, cache: str) -> str
+    needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
+    let app = o.flags.get("--member") ?? ""
+    let root = o.base.clone()
+    let raw = metadataFile("$root/$app/package.blood",65536)?
+    let rows = records(raw,"Package")?
+    let name = field(rows[0],"name")
+    checkWorkspace(metadataFile("$root/workspace.blood",65536)?,app,name)?
+    let pkg = records(metadataFile("$root/$name/package.blood",65536)?,"Package")?
+    for item in catalog.releases {
+        if item.name == name && item.version == field(pkg[0],"version") {
+            let _ = checkApp(raw,app,item,true)?
+            if !directory(cache) { fail Refusal { code: "missing-cache" } }
+            checkMember("$root/$name",restore(cacheFile(cache,item),item)?)?
+            return releaseKey(item)
+        }
+    }
+    fail Refusal { code: "unverified-installed-release" }
+}
+
+fn sameFields(a: Record, b: Record) -> bool {
+    for k in a.fields.keys_view() {
+        if k != "deps" && (!b.fields.contains(k) || field(a,k) != field(b,k)) { return false }
+    }
+    true
+}
+
+fn editMember(o: Options, listing: Listing, src: SourceTree, mut r: Response) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Refusal, std.sys.IoError } {
+    let item = listing.publisher.clone()
+    let app = o.flags.get("--member") ?? ""
+    let name = item.name.clone()
+    let root = o.base.clone()
+    let adding = o.cmd == "add"
+    let apply = o.flags.contains("--apply")
+    let workspace = "$root/workspace.blood"
+    let manifest = "$root/$app/package.blood"
+    let lock = "$root/package.lock"
+    if !directory(root) || !directory("$root/$app") { return finish(mut r,4,"unsafe-project") }
+    let ws = readData(workspace,65536)
+    checkWorkspace(ws,app,name)?
+    checkMember("$root/$name",src)?
+    let before = readData(manifest,65536)
+    let original = checkApp(before,app,item,!adding)?
+    let oldLock = readData(lock,65536)
+    if !absent(lock) && records(oldLock,"Lock")?.len() != 1 { return finish(mut r,4,"unsupported-lock") }
+    let program = std.sys.Env.var("BPM_BLOOD") ?? ""
+    let error = native(program,"")?
+    if error != "" { return finish(mut r,5,error) }
+    let tmp = std.r#test.TempDir.new_in("/tmp","bpm")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    // Keep native checkout discovery inside a private boundary, away from the cache.
+    let dir = tmp.join("workspace")?
+    std.sys.Fs.create_dir_mode(dir,448)?
+    std.sys.Fs.create_dir_mode("$dir/.git",448)?
+    exclusive("$dir/workspace.blood",ws)?
+    std.sys.Fs.create_dir_mode("$dir/$app",448)?
+    exclusive("$dir/$app/package.blood",before)?
+    if oldLock != "" { exclusive("$dir/package.lock",oldLock)? }
+    materialize("$dir/$name",src)?
+    let args: Vec<str> = ["pkg",o.cmd.clone(),if adding { "../$name" } else { name.clone() },"--json"]
+    if adding {
+        args.push("--offline")
+        if item.caps != "[]" {
+            let words: Vec<str> = []
+            for cap in item.caps.split(",") { words.push(cap[1..cap.len()].clone()) }
+            args.push("--caps=${std.text.join(words,",")}")
+        }
+    }
+    let home = std.r#test.TempDir.new_in("/tmp","bpm")?
+    defer std.r#test.TempDir.close_quiet(move home)
+    if invokeAt(program,"$dir/$app",home.path(),args) == "" { return finish(mut r,5,"native-edit-failed") }
+    let after = readData("$dir/$app/package.blood",65536)
+    let proposed = checkApp(after,app,item,adding)?
+    let nextLock = readData("$dir/package.lock",65536)
+    if !sameFields(original,proposed) || !sameFields(proposed,original) ||
+        records(nextLock,"Lock")?.len() != 1 || (oldLock != "" && nextLock != oldLock) {
+        return finish(mut r,4,"unexpected-native-change")
+    }
+    let result = listing.clone()
+    result.nativeEdit = "0.0.23 pkg ${o.cmd} verified"
+    showListing(mut r,result)
+    let effect = if oldLock == "" { "create empty" } else { "unchanged" }
+    r.data.lines.push("Preview ${o.cmd} $app -> ../$name grants=${item.caps} • package.lock $effect")
+    if !apply { return 0 }
+    let expected = if adding && item.caps != "[]" { item.caps.clone() } else { "" }
+    if (o.flags.get("--grant") ?? "") != expected { return finish(mut r,6,"explicit-exact-grant-required") }
+    checkMember("$root/$name",src)?
+    if !directory("$root/$app") || readData(workspace,65536) != ws || readData(manifest,65536) != before ||
+        readData(lock,65536) != oldLock { return finish(mut r,4,"project-changed") }
+    let stage = std.r#test.TempDir.new_in(std.sys.Fs.resolve("$root/$app")?,"bpm")?
+    defer std.r#test.TempDir.close_quiet(move stage)
+    let file = stage.join("manifest")?
+    exclusive(file,after)?
+    std.sys.Fs.exchange(file,manifest)?
+    if oldLock == "" {
+        publishFile(lock,nextLock) catch {
+            Refusal { code } => { std.sys.Fs.exchange(file,manifest)?; fail Refusal { code: move code } },
+            std.sys.IoError { .. } => { std.sys.Fs.exchange(file,manifest)?; return finish(mut r,5,"lock-publication-failed") },
+        }
+    }
+    if readData(file,65536) != before || readData(manifest,65536) != after || readData(lock,65536) != nextLock {
+        std.sys.Fs.exchange(file,manifest)?
+        return finish(mut r,4,"project-changed")
+    }
+    r.data.lines.push("Applied and verified native metadata")
+    0
+}

@@ -19,6 +19,7 @@
           make release
           cp build/release/bpm build/bpm
           bash tests/replay.sh
+          bash tests/bank.sh
           bash tests/pulse.sh
         '';
         installPhase = ''

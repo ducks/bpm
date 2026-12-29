@@ -1,0 +1,178 @@
+namespace bpm
+
+@derive(std.Json)
+struct Profile {
+    name: str
+    path: str
+    license: str
+    maintainers: Vec<str>
+    docs: str
+}
+
+@derive(std.Json)
+struct Profiles {
+    schema: u64
+    packages: Vec<Profile>
+    reports: Vec<PulseReport>
+}
+
+@derive(std.Json)
+struct Listing {
+    publisher: Release
+    profile: Profile
+    observedCaps: str = ""
+    evidence: str = "unknown"
+    @std.Json(omit_empty: true) pulse: Option<PulseReport> = .None
+    nativeEdit: str = ""
+}
+
+fn bankVerb(cmd: str, indexed: bool) -> bool {
+    "search outdated add remove".split(" ").contains(cmd) || (indexed && cmd == "info")
+}
+
+fn bankOptions(args: Vec<str>, cmd: str) -> Options fails { Bad } {
+    let o = Options { cmd: cmd.clone() }
+    let project = cmd == "outdated" || cmd == "add" || cmd == "remove"
+    let i: u64 = 0
+    let started = false
+    while i < args.len() {
+        let k = args[i].clone()
+        i += 1
+        if k == "--help" || k == "-h" { return Options { cmd: "help" } }
+        if k == "--offline" || k == "--json" { continue }
+        if !started && k == cmd { started = true; continue }
+        if !k.starts_with("-") && k != "" && o.arg == "" && cmd != "outdated" {
+            o.arg = k.clone()
+            continue
+        }
+        if o.flags.contains(k) { fail Bad { offset: i } }
+        if k == "--apply" && (cmd == "add" || cmd == "remove") {
+            o.flags.insert("--apply","yes")
+            continue
+        }
+        if !("--index --cache --pin".split(" ").contains(k) || (k == "--cap" && cmd == "search") ||
+            (k == "--grant" && cmd == "add") || (project && (k == "--member" || k == "--project"))) ||
+            i == args.len() || args[i] == "" || args[i].starts_with("-") { fail Bad { offset: i } }
+        o.flags.insert(k.clone(),args[i].clone())
+        i += 1
+    }
+    o.base = o.flags.get("--project") ?? "."
+    if !o.flags.contains("--index") || (project && !nameOk(o.flags.get("--member") ?? "")) ||
+        (o.arg == "" && cmd != "search" && cmd != "outdated") ||
+        (o.flags.contains("--grant") && !o.flags.contains("--apply")) { fail Bad { offset: i } }
+    o
+}
+
+fn profilesFor(path: str, catalog: Catalog) -> Profiles needs { std.sys.Fs } fails { Refusal } {
+    let raw = metadataFile("$path.profiles",131072)?
+    let profiles: Profiles = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-profiles" } }
+    let names: Vec<str> = []
+    for item in catalog.releases { if !names.contains(item.name) { names.push(item.name.clone()) } }
+    names.sort()
+    if profiles.schema != 1 || std.json.encode(profiles) != raw || names.len() != profiles.packages.len() {
+        fail Refusal { code: "invalid-profiles" }
+    }
+    for i in 0..names.len() {
+        let p = profiles.packages[i].clone()
+        if p.name != names[i] || p.path != "." || !nameOk(p.docs) || !nameOk(p.license) ||
+            p.maintainers.is_empty() || p.maintainers.len() > 16 { fail Refusal { code: "invalid-profile" } }
+        let prev = ""
+        for id in p.maintainers {
+            if !slug(id) || !(std.text.cmp(prev,id) is .Less) { fail Refusal { code: "invalid-maintainers" } }
+            prev = id.clone()
+        }
+    }
+    let keys: Vec<str> = []
+    for report in profiles.reports {
+        let key = "${report.package}@${report.version}"
+        if keys.contains(key) || !validPulse(report) { fail Refusal { code: "invalid-bank-report" } }
+        let found = false
+        for item in catalog.releases {
+            if key == releaseKey(item) && item.repository == report.repository && item.revision == report.revision &&
+                item.hash == report.source && item.caps == report.caps { found = true }
+        }
+        if !found { fail Refusal { code: "unmatched-bank-report" } }
+        keys.push(key.clone())
+    }
+    profiles
+}
+
+// Release components are canonical decimal integers without leading zeroes.
+fn newer(a: str, b: str) -> bool {
+    let left = a.split(".")
+    let right = b.split(".")
+    for i in 0..3 {
+        if left[i].len() != right[i].len() { return left[i].len() > right[i].len() }
+        if left[i] != right[i] { return std.text.cmp(left[i],right[i]) is .Greater }
+    }
+    false
+}
+
+fn matchesCap(observed: str, filter: str) -> bool {
+    filter == "" || (filter == "none" && observed == "[]") || (observed != "" && observed.split(",").contains(filter))
+}
+
+fn showListing(mut r: Response, listing: Listing) {
+    let p = listing.profile.clone()
+    reportRelease(mut r,listing.publisher,"publisher")
+    r.data.lines.push("  declared path=${p.path} license=${p.license} maintainers=${std.text.join(p.maintainers,",")} docs=${p.docs}")
+    r.data.lines.push("  evidence=${listing.evidence} caps=${listing.observedCaps}")
+    match listing.pulse {
+        .Some(report) => {
+            for row in report.observations {
+                r.data.lines.push("  Pulse ${report.observed_at} ${row.architecture} ${row.toolchain} ${row.status}")
+            }
+        },
+        .None => r.data.lines.push("  No stored toolchain observations"),
+    }
+    r.data.listings.push(listing.clone())
+}
+
+fn bank(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { Refusal, std.sys.IoError } {
+    let path = o.flags.get("--index") ?? ""
+    let catalog = loadCatalog(path)?
+    let profiles = profilesFor(path,catalog)?
+    let pin = std.enc.hex_32(std.hash.blake3("${std.json.encode(catalog)}\n${std.json.encode(profiles)}"))
+    if (o.flags.get("--pin") ?? pin) != pin { return finish(mut r,4,"index-pin-mismatch") }
+    r.data.pin = pin.clone()
+    r.data.lines.push("Blood Bank $pin")
+    let cache = o.flags.get("--cache") ?? "$path.sources"
+    let available = directory(cache)
+    if !available && (o.flags.contains("--cache") || !absent(cache)) { return finish(mut r,4,"unsafe-or-missing-cache") }
+    let filter = o.flags.get("--cap") ?? ""
+    if filter != "" && !"none .Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ").contains(filter) {
+        return finish(mut r,2,"invalid-capability")
+    }
+    let current = if o.cmd == "outdated" { installedRelease(o,catalog,cache)? } else { "" }
+    for item in catalog.releases {
+        let key = releaseKey(item)
+        if o.cmd == "search" {
+            if item.yanked != "" || (!item.name.contains(o.arg) && !item.repository.contains(o.arg)) { continue }
+        } else if o.cmd == "outdated" {
+            if item.yanked != "" || item.name != current.split("@")[0] || !newer(item.version,current.split("@")[1]) { continue }
+        } else if key != o.arg && !(o.cmd == "info" && item.name == o.arg) { continue }
+        for p in profiles.packages {
+            if p.name != item.name { continue }
+            let listing = Listing { publisher: item.clone(), profile: p.clone() }
+            for report in profiles.reports {
+                if key == "${report.package}@${report.version}" { listing.pulse = .Some(report.clone()) }
+            }
+            let file = cacheFile(cache,item)
+            if available && !absent(file) && item.yanked == "" {
+                let src = restore(file,item)?
+                let docs = false
+                for f in src.files { if f.name == p.docs { docs = true } }
+                if !docs { return finish(mut r,4,"missing-documentation") }
+                listing.observedCaps = item.caps.clone()
+                listing.evidence = "tree-digest-and-manifest"
+                if o.cmd == "add" || o.cmd == "remove" { return editMember(o,listing,src,mut r)? }
+            }
+            if !matchesCap(listing.observedCaps,filter) { continue }
+            showListing(mut r,listing)
+        }
+    }
+    if o.cmd == "outdated" { r.data.lines.push("Installed $current • ${r.data.listings.len()} newer releases") }
+    if o.cmd != "search" && o.cmd != "outdated" && r.data.listings.is_empty() { return finish(mut r,4,"unknown-release") }
+    if o.cmd == "add" || o.cmd == "remove" { return finish(mut r,4,"requires-active-verified-release") }
+    0
+}
