@@ -148,3 +148,14 @@ Use a stable, trusted, writable workspace for --apply. The supported layout has 
 Each edit runs the pinned native pkg command against a private copy and compares the output with the requested edge, grants and lock before publication. The default preview changes no project files. Applying an addition requires the exact comma-separated list of requested capabilities in canonical order, or no --grant for empty caps. BPM exchanges the app manifest and publishes a missing native lock separately. These two files are not crash-atomic. Avoid concurrent writers and review both files after interruption. Removal drops the dependency and leaves the installed directory in place.
 
 See docs/schema.md for the pin and evidence formats. Run bash tests/bank.sh after make build in the development shell to replay the demo and refusal cases.
+
+## Universal Donor
+
+Can the Blood port replace Bloodwork’s Rust percentile helper? Compare the saved observations against a caller’s contract.
+
+```sh
+nix run . -- equivalent --from rust bloodwork \
+  --require fixtures/donor/ranks.json --evidence fixtures/donor/runs.json
+```
+
+The corrected port matched 11 cases. The P90 variant failed two, including the nine-zeros-and-a-one example where P95 must be one. The command recommends retaining the original when evidence is missing, stale or outside the requested scope. It makes no edits and executes no imported code. See docs/donor.md for the exact boundaries, compiler selection and replay.

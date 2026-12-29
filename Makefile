@@ -21,6 +21,7 @@ test: build
 	blood test
 	bash tests/replay.sh
 	bash tests/bank.sh
+	bash tests/donor.sh
 	bash tests/pulse.sh
 test-integration: build
 	bash tests/native.sh

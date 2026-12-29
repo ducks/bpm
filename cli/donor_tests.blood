@@ -1,0 +1,46 @@
+namespace bpm
+
+fn donorExample() -> Requirements {
+    let hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let scope = Scope { language: "rust", package: "example", revision: hash[0..40].clone(),
+        original: hash.clone(), adapter: hash.clone(), operation: "decode", domain: "ascii",
+        errors: "exit2", platform: "x86_64-linux", compiler: hash.clone(), contract: hash.clone(), suite: hash.clone() }
+    let expected = Outcome { code: 2, stdout: hash.clone(), stderr: hash.clone() }
+    Requirements { schema: 1, scope: move scope, evidence: hash.clone(),
+        required: [RequiredCase { id: "invalid", property: "ERROR", stdin: hash.clone(), expected: move expected }],
+        targets: [TargetPin { name: "port", target: hash.clone(), manifest: hash.clone() }], untested: [] }
+}
+
+fn donorSample(q: Requirements) -> DonorRun {
+    let c = q.required[0].clone()
+    DonorRun { name: "port", target: q.targets[0].target.clone(), manifest: q.targets[0].manifest.clone(),
+        run: q.evidence.clone(), observed: 50, scope: q.scope.clone(),
+        cases: [Comparison { id: c.id.clone(), property: c.property.clone(), stdin: c.stdin.clone(),
+            source: c.expected.clone(), target: c.expected.clone() }] }
+}
+
+test "donor ignores name resemblance and checks both observations against the caller" {
+    let q = donorExample()
+    let run = donorSample(q)
+    assert validRequirements(q)
+    assert assess(q,run,"test",false).decision == "verified-subset"
+    run.cases[0].target.code = 0
+    assert assess(q,run,"test",false).incompatible.contains("ERROR/invalid/exit")
+    run.cases[0].source.code = 0
+    assert assess(q,run,"test",false).incompatible.contains("ERROR/invalid/source-oracle")
+}
+
+test "donor rejects stale or incomplete coverage and ambiguous imports" {
+    let q = donorExample()
+    let run = donorSample(q)
+    assert assess(q,run,"test",true).supported.is_empty()
+    run.cases[0].property = "OTHER"
+    assert assess(q,run,"test",false).untested.contains("ERROR/invalid")
+    let e = Evidence { schema: 1, producer: "test", runs: [run.clone()] }
+    assert !validEvidence(e,49)
+    assert validEvidence(e,50)
+    e.runs[0].cases.push(run.cases[0].clone())
+    assert !validEvidence(e,51)
+    q.required.push(q.required[0].clone())
+    assert !validRequirements(q)
+}
