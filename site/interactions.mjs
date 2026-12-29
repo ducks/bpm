@@ -5,8 +5,14 @@ import { join } from 'node:path'
 export async function links(base) {
   const paths = new Set()
   const titles = new Set()
-  for (const file of readdirSync('dist/site', { recursive: true }).filter((f) => f.endsWith('.html'))) {
-    const text = readFileSync(join('dist/site', file), 'utf8')
+  for (const file of readdirSync(process.env.RELEASE_SITE || 'dist/site', { recursive: true }).filter((f) =>
+    f.endsWith('.html'),
+  )) {
+    const text = readFileSync(join(process.env.RELEASE_SITE || 'dist/site', file), 'utf8')
+    if (file !== '404.html') {
+      const path = '/' + file.replace(/index\.html$/, '')
+      assert(text.includes('rel="canonical" href="https://bpm.getmoist.dev' + path + '"'), file)
+    }
     const title = text.match(/<title>(.*?)<\/title>/)[1]
     assert(!titles.has(title), title)
     titles.add(title)
@@ -16,7 +22,7 @@ export async function links(base) {
         assert(text.includes('id="' + url.slice(1) + '"'))
         continue
       }
-      if (url.startsWith('https://github.com/')) continue
+      if (url.startsWith('https://github.com/') || url.startsWith('https://bpm.getmoist.dev/')) continue
       assert(url.startsWith('/') && !url.startsWith('//'), url)
       paths.add(url)
     }
@@ -41,6 +47,32 @@ export async function exercise(browser, page, base) {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   assert.match(await text('#status'), /paused/)
+  const pulse = await $('#pulse').count()
+  if (pulse) {
+    const records = JSON.parse(await $('.unit').getAttribute('data-records'))
+    for (const record of records) {
+      assert.equal(await $('#record').getAttribute('href'), '/packages/' + record.id + '/')
+      for (const lines of record.views) {
+        assert.deepEqual(await $('output > *').allTextContents(), lines)
+        await press('.cmd', 'Space')
+      }
+      await press('.fault')
+    }
+    await press('.speed')
+    await press('.theme')
+    assert.deepEqual(await $('output > *').allTextContents(), records[0].views[0])
+    await press('.theme')
+    for (let i = 0; i < 3; i++) await press('.speed')
+    await press('#demo')
+    await press('.fault')
+    await press('#pulse')
+    assert.deepEqual(await $('output > *').allTextContents(), records[0].views[0])
+    await $('#record').click()
+    await page.waitForURL('**/packages/*/')
+    assert.equal(await text('h1'), records[0].name)
+    await page.goto(base)
+    await press('#demo')
+  }
   for (const view of ['Diff', 'Tree', 'Inspect', 'Pulse']) {
     assert.match(await text('#status'), new RegExp(view))
     const before = await text('output')
@@ -95,13 +127,42 @@ export async function exercise(browser, page, base) {
   }
   await page.reload()
   assert.equal(await theme(), 'light')
+  if (await $('select[name=state]').count()) {
+    await $('select[name=state]').selectOption('partial')
+    assert.equal(await $('.rows a:visible').count(), 3)
+    await $('select[name=caps]').selectOption('unknown')
+    await page.goBack()
+    await page.waitForFunction(() => document.querySelector('[name=caps]').value === '')
+    await page.goForward()
+    await page.reload()
+    assert.equal(await $('select[name=caps]').inputValue(), 'unknown')
+    await press('#clear')
+    await $('select[name=deps]').selectOption('indirect')
+    assert((await $('.rows a:visible').count()) > 0)
+    await press('#clear')
+    if (pulse) {
+      await $('select[name=check]').selectOption('passed')
+      assert((await $('.rows a:visible').count()) > 0)
+      await press('#clear')
+    }
+    for (const href of await page
+      .locator('footer a[href="/research/"]')
+      .evaluateAll((els) => els.map((a) => a.href))) {
+      await page.goto(href)
+      for (const path of await page.locator('article li a').evaluateAll((els) => els.map((a) => a.href))) {
+        await page.goto(path)
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path)
+      }
+    }
+    await page.goto(base + '/packages/')
+  }
   const name = await $('.rows a span').first().textContent()
   await $('#q').fill('no-such-package!')
   assert(await $('#empty').isVisible())
   await press('#clear')
   assert.equal(await $('#q').inputValue(), '')
   await $('#q').fill(name)
-  assert(new URL(page.url()).searchParams.get('q') === name)
+  await page.waitForURL((url) => url.searchParams.get('q') === name)
   await page.reload()
   assert.equal(await $('#q').inputValue(), name)
   await $('.rows a:visible').first().click()
@@ -136,6 +197,10 @@ export async function exercise(browser, page, base) {
   await blocked.route('**/*.woff2', (r) => r.abort())
   await blocked.goto(base)
   await blocked.locator('.theme').click()
+  for (const width of [320, 1061, 1536]) {
+    await blocked.setViewportSize({ width, height: 800 })
+    assert(await blocked.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
   assert(await blocked.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await blocked.close()
   const plain = await browser.newPage({ javaScriptEnabled: false })
@@ -144,7 +209,8 @@ export async function exercise(browser, page, base) {
     assert.equal(await plain.locator('h1').innerText(), 'No pulse detected.')
     await plain.locator('article a').click()
     await plain.waitForURL(base + '/')
-    assert.match(await plain.locator('output').textContent(), /pending request/)
+    if (pulse) assert(await plain.locator('#record').isVisible())
+    else assert.match(await plain.locator('output').textContent(), /pending request/)
   }
   await plain.close()
 }

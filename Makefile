@@ -5,6 +5,7 @@ export BLOOD_CACHE_DIR ?= $(HOME)/.cache/bpm/blood
 export BPM_BLOOD ?= $(shell command -v blood)
 .PHONY: help build release test test-integration check fmt-check demo doctor circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean
 help:
+	@echo "launch-history launch-rehearsal launch-refresh launch-preview launch-release launch-count launch-pulse launch-pressure launch-rollback"
 	@echo "site site-preview site-test site-overlay"
 	@echo "survey-plan survey-smoke survey-first-party survey-dogfood survey-stress survey-report survey-export survey-validate survey-test survey-integration"
 	@echo 'make build release doctor test test-integration check fmt-check demo circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean'
@@ -103,3 +104,29 @@ site-test: build
 	node site/test.mjs
 site-overlay:
 	bash site/overlay.sh "$(REFERENCE)"
+
+# Private research is explicit. These never publish or enable a scheduler.
+.PHONY: launch-history launch-count launch-pulse launch-pressure launch-release launch-rehearsal launch-refresh launch-preview launch-rollback
+LAUNCH_SECONDS ?= 1800
+export BLOOD_ARCHIVE BLOOD_REV HISTORY_DIR ITEM_SECONDS PHASE_SECONDS REPEATS SURVEY_TIME
+launch-history:
+	bash scripts/launch/history.sh
+launch-count: build
+	bash scripts/launch/count.sh "$(RUN)"
+launch-pulse:
+	bash scripts/launch/pulse.sh "$(RUN)/pulse"
+launch-pressure: build
+	bash scripts/launch/pressure.sh "$(RUN)/bench"
+launch-release: build
+	bash scripts/launch/release.sh "$(RUN)"
+launch-rehearsal:
+	$(MAKE) ci
+	$(MAKE) site-test SURVEY=
+	timeout -k 15 "$(LAUNCH_SECONDS)" bash scripts/launch/run.sh
+launch-refresh: build
+	timeout -k 15 "$(LAUNCH_SECONDS)" bash scripts/launch/run.sh daily
+launch-preview:
+	test -f dist/first-pulse/site/index.html
+	RELEASE_SITE=dist/first-pulse/site node site/server.mjs
+launch-rollback: build
+	bash scripts/launch/select.sh "$(CANDIDATE)"

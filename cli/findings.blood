@@ -1,0 +1,86 @@
+namespace bpm
+
+// One shortest witness per reachable package. Never enumerate all diamond paths.
+@derive(std.Json)
+struct Witnesses {
+    id: str
+    parents: Vec<str> = []
+    paths: Vec<Vec<str>> = []
+}
+
+@derive(std.Json)
+struct Findings {
+    components: u64 = 0
+    distribution: Vec<u64> = []
+    indirect_pairs: u64 = 0
+    filesystem: u64 = 0
+    network: u64 = 0
+    leaders: Vec<str> = []
+    maximum: u64 = 0
+    records: Vec<Witnesses> = []
+}
+
+fn findings(xs: Vec<Reading>, graph: Vec<Links>) -> Findings fails { Refusal } {
+    let n = xs.len()
+    if n > 500 { fail Refusal { code: "findings-limit" } }
+    let f = Findings {}
+    let connected: Vec<bool> = []
+    for _x in xs { connected.push(false) }
+    let budget: u64 = 50000
+    for i in 0..n {
+        let x = xs[i].clone()
+        if !connected[i] {
+            f.components += 1
+            let queue: Vec<u64> = [i]
+            connected[i] = true
+            let pos: u64 = 0
+            while pos < queue.len() {
+                let at = queue[pos]
+                pos += 1
+                for j in graph[at].incoming {
+                    if !connected[j] { connected[j] = true; queue.push(j) }
+                }
+                for j in graph[at].out {
+                    if !connected[j] { connected[j] = true; queue.push(j) }
+                }
+            }
+        }
+        while f.distribution.len() <= x.direct.len() { f.distribution.push(0) }
+        f.distribution[x.direct.len()] += 1
+        f.indirect_pairs += x.transitive
+        if x.caps.split(",").contains(".Fs") { f.filesystem += 1 }
+        if x.caps.split(",").contains(".Net") { f.network += 1 }
+        if x.reverse > f.maximum { f.maximum = x.reverse; f.leaders = [] }
+        if x.reverse == f.maximum { f.leaders.push(x.id.clone()) }
+        let w = Witnesses { id: x.id.clone() }
+        for j in graph[i].incoming { w.parents.push(xs[j].id.clone()) }
+        let from: Vec<u64> = []
+        for _x in xs { from.push(n) }
+        from[i] = i
+        let todo: Vec<u64> = [i]
+        let pos: u64 = 0
+        while pos < todo.len() {
+            let at = todo[pos]
+            pos += 1
+            for j in graph[at].out {
+                if from[j] != n { continue }
+                from[j] = at
+                todo.push(j)
+                if at == i { continue }
+                let path: Vec<str> = []
+                let step = j
+                while step != i {
+                    if budget == 0 { fail Refusal { code: "path-budget" } }
+                    budget -= 1
+                    path.push(xs[step].id.clone())
+                    step = from[step]
+                }
+                path.push(x.id.clone())
+                path.reverse()
+                w.paths.push(move path)
+            }
+        }
+        f.records.push(move w)
+    }
+    f
+}

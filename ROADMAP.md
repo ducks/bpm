@@ -51,3 +51,7 @@ Local implementation and baseline in docs/blood-count.md. Survey freezes a manif
 ## Milestone 7 — Bedside Monitor
 
 Implemented locally in site/. The static site pairs a reversible monitor demo with a separate dated Blood Count catalog. See site/README.md for build and verification. Publication and DNS remain with the owner.
+
+## Milestone 8 — First Pulse
+
+Local release rehearsal, independent library observations, graph witnesses, dated comparisons and separate synthetic stress reports. See docs/first-pulse.md. Compiler comparisons remain conditional on matching identities and test inputs.

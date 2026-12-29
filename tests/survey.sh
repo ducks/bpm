@@ -100,4 +100,19 @@ sed -i 's/"complete"/"partial"/' "$record"
 expect 4 show tampered
 expect 0 plan --source ordered --output unwritten
 test ! -e unwritten
-echo 'Blood Count replay passed'
+expect 0 findings trial
+jq -e '.data.findings | .components==1 and .distribution==[1,1,8] and .indirect_pairs==28 and .maximum==2 and (.leaders|length)==8' out
+expect 0 generate --shape isolated --size 3 --output islands
+expect 0 run --source islands --profile stress --output separate
+expect 0 findings separate
+jq -e '.data.findings | .components==3 and .distribution==[3]' out
+expect 0 generate --shape cycle --size 1 --output self-loop
+expect 3 run --source self-loop --profile stress --output single-cycle
+jq -e '.data.survey | .cyclic==1 and .depth==0' out
+base=1111111111111111111111111111111111111111
+expect 4 plan --source islands --bpm-revision wrong
+expect 0 run --profile stress --source islands --output attributed --bpm-revision "$base"
+expect 0 export attributed --synthetic --output publication
+expect 0 validate publication
+grep -q "BPM $base " publication/report.md
+echo "Blood Count replay passed"

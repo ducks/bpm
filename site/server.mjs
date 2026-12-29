@@ -5,13 +5,14 @@ import { extname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const types = {
   '.html': 'text/html; charset=utf-8',
+  '.json': 'application/json',
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.woff2': 'font/woff2',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
 }
-export function preview(folder = 'dist/site') {
+export function preview(folder = process.env.RELEASE_SITE || 'dist/site') {
   // Only the loopback preview can load these three optional, untracked fonts.
   const fonts = new Map()
   if (process.env.GPD_FONTS !== '0') {

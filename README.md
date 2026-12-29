@@ -176,3 +176,7 @@ For a full measurement supply BLOOD_SRC and the matching BLOOD_ARCHIVE to make s
 ## Bedside Monitor
 
 Run `make site-preview SURVEY=` with Node 24 to try the static site at http://127.0.0.1:8080/ with example packages. In the development shell with Node available, run `make site SURVEY=dist/survey` to build dist/site from a validated Blood Count export. See site/README.md for refresh, browser checks and hosting.
+
+## First Pulse
+
+Run `make launch-preview` to serve the last checked candidate at http://127.0.0.1:8080/. The research index is at /research/. Use `make launch-rehearsal` for a fresh campaign after provisioning the pinned archive and optional isolated workers. See docs/first-pulse.md for the measured scope, prerequisites, offline replay and rollback. All release selection is local.

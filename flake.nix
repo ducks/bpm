@@ -11,7 +11,7 @@
         version = "20261228";
         src = p.lib.cleanSourceWith {
           src = ./.;
-          filter = path: type: !(builtins.elem (baseNameOf path) [ "site" ".work" "build" "dist" "result" ".git" "docs" ".github" "README.md" "ROADMAP.md" "CONTRIBUTING.md" "AGENTS.md" ]);
+          filter = path: type: !(builtins.elem (baseNameOf path) [ "site" "runs" ".work" "build" "dist" "result" ".git" "docs" ".github" "README.md" "ROADMAP.md" "CONTRIBUTING.md" "AGENTS.md" ]);
         };
         nativeBuildInputs = tools;
         buildPhase = ''
@@ -38,7 +38,7 @@
       packages.${system} = { default = bpm; inherit blood; nixos-test = import ./tests/nixos.nix { pkgs = p; inherit bpm; }; };
       checks.${system}.default = bpm;
       devShells.${system}.default = p.mkShell {
-        packages = tools ++ [ p.git ];
+        packages = tools ++ [ p.git p.time ];
         PULSE_CLANG = "${p.clang}";
         PULSE_CORE = "${p.coreutils}";
         PULSE_LIB = "${p.glibc}";
