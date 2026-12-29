@@ -20,6 +20,8 @@ Investigate native offline fetching and caching first. Use established integrity
 
 ## Milestone 4 — Pulse
 
+Implemented as an optional Rust service and offline Blood client. See docs/pulse.md for the supported x86_64 Linux worker and replayable evidence.
+
 Design Pulse as a separate Rust monitoring service with Blood as its first ecosystem. Keep BPM functional when Pulse is down. Exchange versioned static reports before adding an API. Use opt-in repositories and disposable isolated workers with restricted networking, resource budgets, no ambient credentials and immutable inputs. Treat source builds as untrusted execution. A temporary directory alone provides no isolation.
 
 Compare previous, current and explicitly selected development toolchains across verified hardware targets. Distinguish build failure, test failure, unsupported platform, unavailable runner, timeout and stale evidence. Track capability drift and recovery. Confirm a regression with a fresh run before reporting it. Keep benchmark noise distinct from broken compatibility.

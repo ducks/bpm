@@ -1,0 +1,133 @@
+namespace bpm
+
+@derive(std.Json)
+struct Observation {
+    role: str
+    architecture: str
+    toolchain: str
+    image: str
+    status: str
+    reason: str
+    attempts: u64
+    elapsed_ms: u64
+    change: str
+    recovery: bool
+}
+
+@derive(std.Json)
+struct PulseReport {
+    schema: u64
+    producer: str
+    observed_at: u64
+    repository: str
+    package: str
+    version: str
+    revision: str
+    source: str
+    runtime: str
+    caps: str
+    prior: str
+    added: str
+    removed: str
+    observations: Vec<Observation>
+}
+
+fn digestOk(value: str) -> bool {
+    value.len() == 64 && std.enc.is_lower_hex(value)
+}
+
+fn pulseCaps(value: str) -> bool {
+    if value == "" { return false }
+    let prev = ""
+    for cap in value.split(",") {
+        if !".Fs .Net .Process .Env .Stdio .Tty .Clock .Random .Db .Scheduler".split(" ").contains(cap) ||
+            !(std.text.cmp(prev,cap) is .Less) { return false }
+        prev = cap.clone()
+    }
+    true
+}
+
+fn validPulse(p: PulseReport) -> bool {
+    if p.schema != 1 || !p.producer.starts_with("blood-pulse-") || !safe(p.producer) ||
+        !coordinates("pulse",p.repository) || !nameOk(p.package) || !releaseVersion(p.version) ||
+        !revision(p.revision) || !digestOk(p.runtime) || !p.source.starts_with("blake3:") ||
+        p.source.len() != 71 || !digestOk(p.source[7..71]) || p.observed_at == 0 ||
+        (p.prior != "" && !digestOk(p.prior)) || (p.caps != "[]" && !pulseCaps(p.caps)) ||
+        (p.added != "" && !pulseCaps(p.added)) || (p.removed != "" && !pulseCaps(p.removed)) ||
+        (p.prior == "" && (p.added != "" || p.removed != "")) ||
+        p.observations.len() < 2 || p.observations.len() > 12 { return false }
+    for cap in p.added.split(",") { if cap != "" && !p.caps.split(",").contains(cap) { return false } }
+    for cap in p.removed.split(",") { if cap != "" && p.caps.split(",").contains(cap) { return false } }
+    for row in p.observations {
+        if !"previous current development".split(" ").contains(row.role) ||
+            !safe(row.architecture) || !safe(row.toolchain) || !safe(row.reason) ||
+            !row.image.starts_with("sha256:") || row.image.len() != 71 || !digestOk(row.image[7..71]) ||
+            !"passed build_failure test_failure timeout unsupported_platform runner_unavailable inconsistent".split(" ").contains(row.status) ||
+            row.attempts > 2 || (row.recovery && (row.status != "passed" || p.prior == "")) { return false }
+        let failure = row.status == "build_failure" || row.status == "test_failure"
+        if ((failure || row.status == "inconsistent") && row.attempts != 2) ||
+            (row.status == "passed" && row.attempts != 1) { return false }
+        let roles: Vec<str> = []
+        let baseline = false
+        for other in p.observations {
+            if other.architecture != row.architecture { continue }
+            if roles.contains(other.role) { return false }
+            roles.push(other.role.clone())
+            if other.role == "previous" && other.status == "passed" && other.image != row.image {
+                baseline = true
+            }
+        }
+        if !roles.contains("previous") || !roles.contains("current") { return false }
+        let expected = if row.role == "previous" { "baseline" }
+            else if baseline && failure { "regression" }
+            else if baseline && row.status == "passed" { "compatible" }
+            else { "inconclusive" }
+        if expected != row.change { return false }
+    }
+    true
+}
+
+fn preview(o: Options, mut r: Response, now: u64) -> u8 needs { std.sys.Fs } {
+    let age: Option<u64> = try std.num.parse_u64(o.flags.get("--max-age") ?? "604800")
+    let limit = age ?? 0
+    let target = o.flags.get("--to") ?? "current"
+    if limit == 0 || limit > 31536000 || (target != "current" && target != "development") {
+        return finish(mut r,2,"invalid-pulse-options")
+    }
+    let raw = metadataFile(o.flags.get("--report") ?? "",131072) catch {
+        Refusal { .. } => return finish(mut r,5,"report-unavailable")
+    }
+    let p: PulseReport = std.json.decode(raw) catch {
+        std.json.Bad { .. } => return finish(mut r,4,"invalid-report")
+    }
+    if !validPulse(p) || std.json.encode(p) != raw || p.observed_at > now {
+        return finish(mut r,4,"invalid-report")
+    }
+    let stale = now - p.observed_at > limit
+    if stale { r.coverage.push("stale-report") }
+    r.data.lines.push("${p.repository}  ${p.package}@${p.version}  ${p.revision}")
+    r.data.lines.push("${p.producer}  observed ${p.observed_at} UTC seconds  caps ${p.caps}")
+    if p.added != "" { r.data.lines.push("added declarations ${p.added}") }
+    if p.removed != "" { r.data.lines.push("removed declarations ${p.removed}") }
+    let regression = false
+    for row in p.observations {
+        if o.cmd == "upgrade" && row.role != "previous" && row.role != target { continue }
+        let recovery = if row.recovery { " recovered" } else { "" }
+        r.data.lines.push("${row.architecture}  ${row.role} ${row.toolchain}  ${row.status} (${row.reason}, attempts=${row.attempts})  ${row.change}$recovery")
+        if row.change == "regression" { regression = true }
+        if row.change == "inconclusive" || (row.role == "previous" && row.status != "passed") {
+            r.coverage.push("${row.architecture}-${row.role}-${row.status}")
+        }
+        if row.role == "previous" && target == "development" {
+            let found = false
+            for other in p.observations {
+                if other.role == target && other.architecture == row.architecture { found = true }
+            }
+            if !found { r.coverage.push("missing-development-${row.architecture}") }
+        }
+    }
+    r.data.pulse = .Some(move p)
+    if stale { return 3 }
+    if regression && o.cmd == "upgrade" { return finish(mut r,6,"confirmed-regression") }
+    if r.coverage.is_empty() { 0 } else { 3 }
+}

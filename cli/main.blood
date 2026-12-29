@@ -14,7 +14,10 @@ fn finish(mut r: Response, code: u8, diagnostic: str) -> u8 {
     code
 }
 
-fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if o.cmd == "pulse" || o.cmd == "upgrade" {
+        return preview(o,mut r,(std.time.wall_ns() / 1000000000).to_u64())
+    }
     if circulationVerb(o.cmd) {
         circulation(o,mut r) catch {
             Refusal { code } => return finish(mut r,4,code),
@@ -64,7 +67,7 @@ fn execute(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Env, s
     if !r.coverage.is_empty() { 3 } else { 0 }
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     let o = options(args) catch { Bad { .. } => Options { cmd: "usage" } }
     let r = Response { kind: o.cmd.clone() }

@@ -20,6 +20,8 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   fetch --index FILE --release NAME@VERSION --cache DIR --objects DIR
   install --index FILE --release NAME@VERSION --cache DIR --output NEW
   evict --index FILE --release NAME@VERSION --cache DIR
+  pulse --report FILE [--max-age SECONDS]
+  upgrade --preview --report FILE [--to current|development] [--max-age SECONDS]
   config         Show effective settings
   doctor         Probe trusted Blood 0.0.23 (BPM_BLOOD absolute path)
   init NEW       Create a package using the same compiler
@@ -43,7 +45,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
     for a in args {
         if a == "--help" || a == "-h" { return Options { cmd: "help" } }
         if a == "--json" || a == "--offline" { continue }
-        if circulationVerb(a) { return circulationOptions(args,a)? }
+        if circulationVerb(a) || a == "pulse" || a == "upgrade" { return namedOptions(args,a)? }
         break
     }
     let o = Options {}
@@ -148,8 +150,10 @@ fn circulationVerb(cmd: str) -> bool {
     "submit validate index history yank fetch install evict".split(" ").contains(cmd)
 }
 
-fn circulationOptions(args: Vec<str>, cmd: str) -> Options fails { Bad } {
+fn namedOptions(args: Vec<str>, cmd: str) -> Options fails { Bad } {
     let required = match cmd {
+        "pulse" => "--report",
+        "upgrade" => "--preview --report",
         "submit" => "--objects --rev --owner --repo --output",
         "validate" => "--submission --objects",
         "index" => "--approve --submission --objects --output",
@@ -170,9 +174,10 @@ fn circulationOptions(args: Vec<str>, cmd: str) -> Options fails { Bad } {
         if k == "--help" || k == "-h" { return Options { cmd: "help" } }
         if !started && k == cmd { started = true; continue }
         let optional = (cmd == "index" && (k == "--initial" || k == "--index")) ||
-            (cmd == "validate" && k == "--index")
+            (cmd == "validate" && k == "--index") ||
+            ((cmd == "pulse" || cmd == "upgrade") && k == "--max-age") || (cmd == "upgrade" && k == "--to")
         if (!keys.contains(k) && !optional) || result.flags.contains(k) { fail Bad { offset: i } }
-        if k == "--approve" || k == "--initial" { result.flags.insert(k.clone(),"yes"); continue }
+        if k == "--approve" || k == "--initial" || k == "--preview" { result.flags.insert(k.clone(),"yes"); continue }
         if i == args.len() || args[i] == "" || args[i].starts_with("-") { fail Bad { offset: i } }
         result.flags.insert(k.clone(),args[i].clone())
         i += 1

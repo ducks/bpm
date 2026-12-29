@@ -8,6 +8,7 @@ struct Change {
 
 @derive(std.Json)
 struct Report {
+    @std.Json(omit_empty: true) pulse: Option<PulseReport> = .None
     @std.Json(omit_empty: true) releases: Vec<Release> = []
     lines: Vec<str> = []
     facts: Vec<Fact> = []

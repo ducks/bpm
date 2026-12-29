@@ -30,6 +30,10 @@ The last command intentionally exits 6. The demo uses temporary copies and also 
 
 Run `nix develop -c make circulation` to submit a local Git fixture, validate and approve a deterministic index, detect tampering, and install offline. See docs/circulation.md for the review process, commands, supported standalone packages and cache recovery. This workflow requires a configured Git identity for the disposable fixture.
 
+## Pulse
+
+Preview a toolchain change from a cached report with `nix run . -- upgrade --preview --report pulse/fixtures/pulse-regression.json`. Blood 0.0.22 passed, and 0.0.23 rejected the same trace API twice. The preview exits 6 while the evidence is fresh. Try pulse/fixtures/pulse-recovery.json for the repaired package. Older captures return 3. See docs/pulse.md for the optional Rust service and live worker demo.
+
 ## Install and build
 
 Target x86_64-linux with an x86-64-v3 CPU. Enable Nix features nix-command and flakes, or append the global option `--extra-experimental-features 'nix-command flakes'` to nix. The initial provisioning may download pinned inputs. No global compiler, nix-ld, daemon for BPM, account or registry is required.
@@ -88,7 +92,7 @@ JSON responses have schema 1, kind, data, diagnostics and coverage. See docs/sch
 | 3 | Incomplete evidence, including syntax outside the reader subset |
 | 4 | Invalid snapshot, failed consistency check, absent or ambiguous selection |
 | 5 | Compiler, creation or output unavailable |
-| 6 | Requested diff policy matched |
+| 6 | Requested diff policy matched or upgrade regression confirmed |
 
 Use `--fail-on new-grant,ffi,unknown`. Invalid arguments or unusable snapshots stop first. Otherwise any selected violation wins over incomplete coverage. new-grant includes new or rerouted nonempty edge, transitive and locked permissions and FFI boundaries. ffi includes callbacks and declared symbols. unknown matches gaps on either side. A request by itself is not an approval. check returns 4 for known violations even alongside gaps.
 
@@ -102,4 +106,4 @@ Use `--fail-on new-grant,ffi,unknown`. Invalid arguments or unusable snapshots s
 
 Use stable files. The reader refuses symlink components and external path reads. See docs/limitations.md for race assumptions, bounds and unsupported syntax, docs/upstream.md for the pinned compatibility table, and docs/specimen.md for reproduction. The CLI itself lists zero dependencies beyond implicit std and declares .Clock, .Env, .Fs, .Process, .Random and .Stdio. No FFI grants were observed in its manifest.
 
-This independent project uses MIT licensing. ROADMAP.md records the Milestone 3 implementation and future work. No registry or hosted service is part of this release.
+This independent project uses MIT licensing. ROADMAP.md records the Milestone 3 and 4 implementations and future work. No registry or hosted service is part of this release.
