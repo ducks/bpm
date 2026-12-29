@@ -1,0 +1,1 @@
+{"files":[{"name":"main.blood","text":"namespace tracekit\n\npub fn main() -> u8 {\n    0\n}\n\ntest \"empty trace is invalid\" { assert main() == 0 }\n"},{"name":"package.blood","text":"Package { name: \"tracekit\", version: \"1.0.1\", entry: \"tracekit.main\", caps: [.Clock] }\n"}]}

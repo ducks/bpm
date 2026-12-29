@@ -2,6 +2,8 @@
 
 ## Milestone 2 — Blood Bank
 
+Implemented on feature/milestone-2. See README.md for pinned offline discovery and the two-member native workspace edit workflow.
+
 Build community discovery through a Git-backed metadata index. Recheck upstream registry plans and third-party source support before defining the format. Favor upstream-compatible references and a static, versioned index. Record immutable source identity, package paths, license, maintainers, documentation, toolchain observations and capability evidence. Reject ambiguous names and unverifiable metadata. Separate publisher assertions from independent observations.
 
 Add local-index search, package information, capability filters and outdated checks where meaningful. Add and remove should delegate to the verified native toolchain with a reviewable proposed change and explicit approval for grants. If arbitrary external sources are unsupported, ship discovery with a clear limitation. Never invent a second package ecosystem solely to bypass upstream constraints.

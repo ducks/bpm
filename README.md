@@ -77,7 +77,7 @@ work=$(mktemp -d)
 
 Use `nu tests/grants.nu fixtures/A fixtures/C` with Nushell to filter data.changes for added grant and via facts. The script projects route, value and evidence. For a separate shared-child example, tests/replay.sh changes only long → shared in fixtures/routes. The shortest route to shared is direct, but the new .Fs allowance travels through long.
 
---project selects the package or workspace root, defaulting to the current directory. diff uses its two explicit operands. --offline is always in effect. --json applies to each command. Only doctor and init launch a compiler. Circulation commands select their own explicit input and output paths. Explicitly set BPM_BLOOD to a trusted absolute executable outside inspected projects. The Nix shell supplies the pin. The binary never searches PATH or accepts compiler selection from metadata. The probes run in a temporary home with local toolchain selection and downloads disabled. config reports origins without printing paths or raw environment values.
+--project selects the package or workspace root, defaulting to the current directory. diff uses its two explicit operands. --offline is always in effect. --json applies to each command. doctor, init, add and remove launch a compiler. Circulation commands select their own explicit input and output paths. Explicitly set BPM_BLOOD to a trusted absolute executable outside inspected projects. The Nix shell supplies the pin. The binary never searches PATH or accepts compiler selection from metadata. The probes run in a temporary home with local toolchain selection and downloads disabled. config reports origins without printing paths or raw environment values.
 
 init requires a new destination in an existing trusted directory. It delegates creation to blood new. snapshot only writes an explicitly named new observation file. Neither changes an existing project manifest or lock. check examines metadata consistency, missing edge permissions, ceilings and cycles. Use native blood check separately for a trusted project's source-level verdict.
 
@@ -107,3 +107,44 @@ Use `--fail-on new-grant,ffi,unknown`. Invalid arguments or unusable snapshots s
 Use stable files. The reader refuses symlink components and external path reads. See docs/limitations.md for race assumptions, bounds and unsupported syntax, docs/upstream.md for the pinned compatibility table, and docs/specimen.md for reproduction. The CLI itself lists zero dependencies beyond implicit std and declares .Clock, .Env, .Fs, .Process, .Random and .Stdio. No FFI grants were observed in its manifest.
 
 This independent project uses MIT licensing. ROADMAP.md records the Milestone 3 and 4 implementations and future work. No registry or hosted service is part of this release.
+
+## Blood Bank
+
+Search a Git checkout of a reviewed Circulation catalog offline. The demo uses synthetic package coordinates and commits created in disposable repositories. No account, Git remote or running Pulse service is needed. Start in the repository root under nix develop.
+
+```sh
+make build
+b=$PWD/build/bpm
+idx=$PWD/fixtures/bank/index.json
+pin=$(cat fixtures/bank/index.pin)
+"$b" search --index "$idx" --pin "$pin" --cap none
+"$b" info tracekit@1.0.1 --index "$idx" --pin "$pin"
+"$b" search pulse --index "$idx" --cap .Fs --json
+```
+
+Search matches a case-sensitive substring of a package name or repository. Indexed info accepts a name or an exact name@version. Without --index, info continues to inspect the local project. Filters use explicit declarations checked against the pinned source tree. A missing cache entry leaves the evidence unknown. In the fixture tracekit@1.0.0 claims empty caps and is excluded from --cap none. A stored Pulse run for tracekit@1.0.1 shows the compiler versions tested at that time. None of these checks establishes effective runtime authority.
+
+### Try a native edit
+
+Blood 0.0.23 supports Git and path dependencies. A cold native Git add still needs a mirror even with the revision and hash. This offline workflow uses Blood's .Path dependency on a verified member installed by Circulation. The upstream development guide at https://github.com/anomalyco/blood/blob/26bf7e350f8b476e5752a9e4f943420f4dda6345/docs/guide/packages.md describes offline catalog search and Git distribution without a central publishing registry. The pinned compiler has no pkg search.
+
+```sh
+root=$(mktemp -d)
+"$b" init "$root/app"
+"$b" install --index "$idx" --release pulsekit@1.1.0 --cache "$idx.sources" --output "$root/pulsekit"
+echo 'Workspace { members: ["app","pulsekit"] }' >"$root/workspace.blood"
+bank_edit() {
+    "$b" "$@" --index "$idx" --pin "$pin" --project "$root" --member app
+}
+bank_edit add pulsekit@1.1.0
+bank_edit add pulsekit@1.1.0 --apply --grant .Fs
+bank_edit outdated
+bank_edit remove pulsekit@1.1.0
+bank_edit remove pulsekit@1.1.0 --apply
+```
+
+Use a stable, trusted, writable workspace for --apply. The supported layout has exactly two same-named member directories, an app with no other dependencies or grants, and an installed standalone release matching the cache byte for byte. Use an absent or native empty workspace lock. Complex manifests, toolchain overrides, extra source files, external Git edits and arbitrary workspaces are outside this workflow. Outdated lists all newer active versions of the verified direct member using numeric major, minor and patch comparison. It makes no compatibility prediction.
+
+Each edit runs the pinned native pkg command against a private copy and compares the output with the requested edge, grants and lock before publication. The default preview changes no project files. Applying an addition requires the exact comma-separated list of requested capabilities in canonical order, or no --grant for empty caps. BPM exchanges the app manifest and publishes a missing native lock separately. These two files are not crash-atomic. Avoid concurrent writers and review both files after interruption. Removal drops the dependency and leaves the installed directory in place.
+
+See docs/schema.md for the pin and evidence formats. Run bash tests/bank.sh after make build in the development shell to replay the demo and refusal cases.

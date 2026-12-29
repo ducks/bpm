@@ -1,0 +1,26 @@
+namespace bpm
+
+test "unknown authority never matches a capability filter" {
+    assert matchesCap("","")
+    assert !matchesCap("","none")
+    assert !matchesCap("",".Fs")
+    assert matchesCap("[]","none")
+    assert !matchesCap(".Clock,.Fs","none")
+    assert matchesCap(".Clock,.Fs",".Fs")
+}
+
+test "release ordering uses decimal components" {
+    assert newer("1.10.0","1.9.99")
+    assert !newer("1.9.10","1.10.0")
+    assert !newer("1.0.0","1.0.0")
+}
+
+test "native reconciliation rejects extra authority and path substitution" {
+    let item = sampleRelease()?
+    let wrong = "Package { name: \"app\", deps: [Dep { name: \"pulsekit\", source: .Path { path: \"../other\" } }] }"
+    let extra = "Package { name: \"app\", deps: [Dep { name: \"pulsekit\", source: .Path { path: \"../pulsekit\" }, caps: [.Fs] }] }"
+    assert (try checkApp(wrong,"app",item,true)).is_err()
+    assert (try checkApp(extra,"app",item,true)).is_err()
+    assert (try options(["add","x","--index","db","--member","../app"])).is_err()
+    assert (try options(["add","x","--index","db","--member","app","--grant",".Fs"])).is_err()
+}

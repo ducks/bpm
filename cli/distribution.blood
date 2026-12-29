@@ -34,11 +34,13 @@ fn materialize(dest: str, src: SourceTree) needs { std.sys.Fs } fails { Refusal,
     }
 }
 
+fn cacheFile(cache: str, item: Release) -> str { "$cache/bpm-v1-${item.hash[7..71]}.json" }
+
 fn distribute(cmd: str, item: Release, flags: Map<str,str>) -> str
     needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
     let cache = flags.get("--cache") ?? ""
     if !directory(cache) { fail Refusal { code: "unsafe-or-missing-cache" } }
-    let path = "$cache/bpm-v1-${item.hash[7..71]}.json"
+    let path = cacheFile(cache,item)
     if cmd == "evict" {
         if !(std.sys.Fs.lstat(path)?.kind is .File) { fail Refusal { code: "unsafe-cache-entry" } }
         std.sys.Fs.remove(path)?

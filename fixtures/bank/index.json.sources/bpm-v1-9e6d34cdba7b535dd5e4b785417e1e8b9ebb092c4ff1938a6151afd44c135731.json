@@ -1,0 +1,1 @@
+{"files":[{"name":"package.blood","text":"Package { name: \"pulsekit\", version: \"1.0.0\", caps: [] }\n"},{"name":"pulsekit.blood","text":"namespace pulsekit\n\npub fn twice(value: u64) -> u64 { value * 2 }\n\ntest \"small value\" { assert twice(4) == 8 }\n"}]}
