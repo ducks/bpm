@@ -11,14 +11,14 @@ make site-preview SURVEY= PORT=8080
 
 Open http://127.0.0.1:8080/ and stop the preview with Ctrl-C. Each build replaces the generated dist/site directory. The preview rebuilds before serving. Omit SURVEY to use dist/survey when present and the three example packages otherwise. An explicit empty SURVEY always selects examples.
 
-For production, enter `nix develop` with Node on PATH and specify the export explicitly. This ensures missing data fails the build.
+For an inventory-only build, enter `nix develop` with Node on PATH and specify the export explicitly. This ensures missing data fails the build.
 
 ```sh
 make site SURVEY=dist/survey
 make site-preview SURVEY=dist/survey
 ```
 
-The build runs the native Milestone 6 validator before rendering a sealed schema 1 export. Only selected fields reach the pages. The renderer ignores Markdown, logs and external links from the input. Synthetic exports stay labeled. The local monitor always uses simulated data and abbreviates commands. It never changes survey observations. Missing Pulse reports leave compatibility unknown.
+The build runs the native Milestone 6 validator before rendering a sealed schema 1 export. Only selected fields reach the pages. The renderer ignores Markdown, logs and external links from the input. Synthetic exports stay labeled. In inventory-only builds the monitor uses labeled example data and abbreviated commands. It never changes survey observations. Missing Pulse reports leave compatibility unknown.
 
 For an incomplete index use `make site PARTIAL=1 SURVEY=build/index-only` with only a schema 1 packages.json in that directory. Treat this as an unverified preview. Package evidence remains unknown. A damaged complete export must be regenerated.
 
@@ -69,3 +69,7 @@ location = /404.html { internal; }
 Check /packages/ and a missing /packages/unknown-id/ with scripts disabled. Publication and DNS are separate owner actions.
 
 The monitor artwork and interaction design come from the supplied Bedside Monitor bundle. Public Sans 2.001 is bundled locally under the SIL Open Font License. See site/assets/OFL.txt and site/assets/LICENSE.md.
+
+## Research candidate
+
+Follow docs/first-pulse.md for the measured site. Use `make launch-preview` to serve dist/first-pulse/site. This selected snapshot is independent of dist/site. The launch build requires a sealed real inventory and its matching evidence bundle. With verified observations, Pulse opens first. The red switch advances packages and the left dial changes views. Demo preserves the reversible example separately. Without scripts the selected package and report remain ordinary links. The technical report, structured downloads and measurements are accessible from /research/.

@@ -1,6 +1,8 @@
 # Copy metadata and Blood sources as regular files, without invoking project tooling.
 set -euo pipefail
 out=${1:?new destination}
+base=$(git rev-parse HEAD)
+extractor=$(sha256sum cli/*.blood | sha256sum | cut -d' ' -f1)
 mkdir "$out" "$out/inputs"
 run() {
     local key=$1 from=$2 rev=$3 status=0
@@ -13,7 +15,7 @@ run() {
         mkdir -p "$dest/$(dirname "$rel")"
         cp --no-dereference "$path" "$dest/$rel"
     done < <(find "$from" -type f \( -name '*.blood' -o -name package.lock \) -print0)
-    build/bpm survey run --source "$dest" --profile dogfood --revision "$rev" --output "$out/$key" "$@" --json >"$out/$key.json" || status=$?
+    build/bpm survey run --source "$dest" --profile dogfood --bpm-revision "$base" --extractor "$extractor" --revision "$rev" --output "$out/$key" "$@" --json >"$out/$key.json" || status=$?
     [[ $status == 0 || $status == 3 ]] || exit "$status"
 }
 mkdir "$out/self"

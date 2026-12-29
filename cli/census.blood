@@ -23,7 +23,7 @@ fn surveyOptions(args: Vec<str>) -> Options fails { Bad } {
         }
         if o.flags.contains(a) { fail Bad { offset: i } }
         if a == "--resume" || a == "--synthetic" { o.flags.insert(a.clone(),"yes"); continue }
-        if !"--source --profile --output --native --revision --extractor --files --bytes --depth --edges --take --timeout-ms --output-bytes --size --shape".split(" ").contains(a) ||
+        if !"--source --profile --output --native --revision --bpm-revision --extractor --files --bytes --depth --edges --take --timeout-ms --output-bytes --size --shape".split(" ").contains(a) ||
             i == args.len() || args[i] == "" || args[i].starts_with("-") { fail Bad { offset: i } }
         o.flags.insert(a.clone(),args[i].clone())
         i += 1
@@ -31,7 +31,7 @@ fn surveyOptions(args: Vec<str>) -> Options fails { Bad } {
     o.output = o.flags.get("--output") ?? ""
     o.base = o.flags.get("--source") ?? ""
     let scan = o.arg == "plan" || o.arg == "run"
-    if !"plan run show explain compare export report validate generate".split(" ").contains(o.arg) ||
+    if !"plan run show findings explain compare export report validate generate".split(" ").contains(o.arg) ||
         (scan && o.base == "") || (scan || o.arg == "generate") == (o.before != "") ||
         (o.arg == "explain" || o.arg == "compare") != (o.after != "") ||
         (o.arg != "plan" && "run export generate".split(" ").contains(o.arg) != (o.output != "")) ||
@@ -92,6 +92,8 @@ struct Inventory {
     catalog: Vec<str> = []
 }
 
+fn rootLimit(profile: str) -> u64 { if profile == "stress" { 10000 } else { 1500 } }
+
 fn population(profile: str, path: str) -> str {
     if profile != "first-party" { return profile.clone() }
     if path == "pkg/ui/examples" || path == "pkg/bsqlite/oracle/acid" || path == "pkg/abi/export_tests" || path.starts_with("examples/") { return "example-test" }
@@ -130,7 +132,7 @@ fn collect(base: str, dir: str, depth: u64, mut inv: Inventory, mut hashes: Vec<
             let id = fingerprint(dir)
             hashes.push("${fingerprint(rel)}$hash")
             if name == "package.blood" {
-                if inv.roots.len() >= 1500 { fail Refusal { code: "inventory-limit" } }
+                if inv.roots.len() >= rootLimit(inv.profile) { fail Refusal { code: "inventory-limit" } }
                 let group = population(inv.profile,dir)
                 if group == inv.profile { inv.eligible += 1 }
                 inv.roots.push(Root { id: move id, dir: dir.clone(), group: move group, digest: move hash })
@@ -149,7 +151,9 @@ fn freeze(o: Options) -> Inventory needs { std.sys.Fs } fails { Refusal, std.sys
     let limits = Limits { files: numberOption(o,"--files",20000,50000)?, bytes: numberOption(o,"--bytes",536870912,1073741824)?,
         depth: numberOption(o,"--depth",32,64)?, edges: numberOption(o,"--edges",10000,20000)?,
         timeout_ms: numberOption(o,"--timeout-ms",2000,60000)?, output_bytes: numberOption(o,"--output-bytes",16777216,33554432)? }
-    let inv = Inventory { profile: profile.clone(), revision: move rev, limits: limits.clone(), extractor: o.flags.get("--extractor") ?? EXTRACTOR }
+    let base = o.flags.get("--bpm-revision") ?? BASELINE
+    if !revision(base) { fail Refusal { code: "invalid-bpm-revision" } }
+    let inv = Inventory { profile: profile.clone(), bpm: move base, revision: move rev, limits: limits.clone(), extractor: o.flags.get("--extractor") ?? EXTRACTOR }
     if !nameOk(inv.extractor) && !digestOk(inv.extractor) { fail Refusal { code: "invalid-extractor" } }
     let hashes: Vec<str> = []
     collect(o.base,".",0,mut inv,mut hashes)?

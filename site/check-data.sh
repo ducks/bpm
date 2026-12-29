@@ -1,4 +1,5 @@
 set -euo pipefail
+unset EVIDENCE RELEASE_SITE
 export BPM_TEST_SITE=1
 tmp=$(mktemp -d build/site-test.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT

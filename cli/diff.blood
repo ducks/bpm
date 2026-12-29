@@ -8,6 +8,7 @@ struct Change {
 
 @derive(std.Json)
 struct Report {
+    @std.Json(omit_empty: true) findings: Option<Findings> = .None
     @std.Json(omit_empty: true) survey: Option<Totals> = .None
     @std.Json(omit_empty: true) observation: Option<Reading> = .None
     @std.Json(omit_empty: true) donors: Vec<Verdict> = []

@@ -10,12 +10,19 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { survey } from './data.mjs'
-import { logo, tree, monitor } from './instrument.mjs'
+import { research, countRoute } from './research.mjs'
+import { display } from './monitor.mjs'
+import { pins } from './evidence.mjs'
+import { logo, tree } from './instrument.mjs'
 
 const source = process.env.SURVEY ?? (existsSync('dist/survey') ? 'dist/survey' : '')
 const data = survey(source, process.env.PARTIAL === '1')
 const { rows, summary, label, date, revision } = data
-const destination = process.env.BPM_TEST_SITE === '1' ? 'build/site-fixture' : 'dist/site'
+const release = process.env.RELEASE_SITE
+if ((release || process.env.EVIDENCE) && !data.launch) throw Error('Validated launch evidence required')
+if (release && (!/^dist\/candidates\/[a-zA-Z0-9_-]+\/site$/.test(release) || existsSync(release)))
+  throw Error('Expected a fresh candidate site')
+const destination = release ?? (process.env.BPM_TEST_SITE === '1' ? 'build/site-fixture' : 'dist/site')
 mkdirSync('dist', { recursive: true })
 const stage = mkdtempSync(join(dirname(destination), '.bedside-'))
 mkdirSync(join(stage, 'assets'))
@@ -61,6 +68,7 @@ function page(path, title, body) {
     file,
     `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${esc(title)} · BPM</title>
+${path === '/404.html' ? '' : '<link rel="canonical" href="https://bpm.getmoist.dev' + path + '">'}
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script>try{const t=localStorage.bpmTheme;if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch{}</script>
 <link rel="icon" href="/assets/mark.svg"><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/GPD.css"><script defer src="/assets/site.js"></script></head>
@@ -79,6 +87,18 @@ const example = rows.find((p) => p.name === 'git') ?? rows[0]
 const snapshot = data.demo
   ? 'Demo only. No survey was supplied.'
   : `${label} · <time>${date}</time> · ${rows.length} records. ${example ? 'Inspect ' + item(example) + '.' : ''}`
+const byId = new Map(rows.map((p) => [p.id, p]))
+const study = data.launch ? research(data, item, article, block) : null
+if (study) {
+  const write = (name, obj) => writeFileSync(join(stage, 'research', name), JSON.stringify(obj) + '\n')
+  const { pressure, ...launch } = data.launch
+  write('launch.json', launch)
+  write('packages.json', { schema: 1, revision, observed: launch.identity.observed, packages: rows })
+  if (pressure) write('blood-pressure/results.json', pressure)
+  write('day-0.json', { ...pins[0], ...summary })
+  for (const h of launch.history) write('day-' + h.day + '.json', h)
+}
+const screen = display(data, study, byId, esc)
 const diff = 'build/bpm diff --from fixtures/A --to fixtures/B'
 page(
   '/',
@@ -87,15 +107,16 @@ page(
 <div class="label kicker">Blood package manager</div>
 <h1>Keep your<br>dependencies<br><span>alive.</span></h1>
 <p>Inspect packages, trace permissions,<br>and review updates before you install.</p>
-<a class="primary" href="/install/">Get started ${arrow}</a><a class="browse" href="/packages/">Browse packages →</a></div>${monitor}</section>
-<section class="inspection"><div class="bar"><span>01　/ Package inspection</span><a href="/docs/">View docs ${arrow}</a></div>
+<a class="primary" href="/install/">Get started ${arrow}</a><a class="browse" href="/packages/">Browse packages →</a></div>${screen.html}</section>
+<section class="inspection"><div class="bar">${study ? `<span>01 / ${summary.eligible} packages</span><a href="${countRoute}">First report ${arrow}</a>` : `<span>01　/ Package inspection</span><a href="/docs/">View docs ${arrow}</a>`}</div>
 <div class="feature">${tree}<div><h2>What changed?</h2><p>See which dependency requested access and who granted it.</p></div>${copy(diff, 'bpm diff')}</div></section>
-<section class="instructions"><h2 class="label">02　/ Demo controls</h2>
+<section class="instructions"><h2 class="label">02　/ Monitor controls</h2>
+${screen.active ? '<p>In Pulse, the red switch selects the next package. Amber means its tests need review. Turn the left dial for the tree, requests and checks. The right dial only changes the sweep speed. Follow the package link for the dated record.</p>' : '<p>Verified Pulse checks are unavailable. This monitor shows the demo.</p>'}
 <p>The demo abbreviates commands. The switch toggles a filesystem request. Amber means review is pending. Turn the left dial to change views and the right dial to set the sweep speed.</p>
 <div class="controls"><button data-for="fault">Toggle request</button><button data-for="cmd">Next view</button><button data-for="speed">Sweep speed</button></div>
-<p id="status" role="status">Demo · Diff · Request pending · Paused</p>
+<p id="status" role="status">${screen.active ? 'Pulse · Observed snapshot' : 'Demo · Diff · Request pending · Paused'}</p>
 <p><a href="/capabilities/">How grants work →</a></p></section>
-<section class="instructions"><h2 class="label">03　/ Survey snapshot</h2><p>${snapshot}</p><a href="/pulse/">View coverage →</a></section>`,
+<section class="instructions"><h2 class="label">03　/ Survey snapshot</h2><p>${snapshot}</p>${study ? `<p><a href="/packages/?state=complete">${summary.complete} complete</a> · <a href="/packages/?state=partial">${summary.partial} partial</a> · <a href="/capabilities/">${summary.requests} requests</a></p>` : ''}<a href="/pulse/">View coverage →</a></section>`,
 )
 function article(route, title, content, tag = 'Blood package manager') {
   page(
@@ -123,29 +144,52 @@ ${block('nix develop\nmake build\nbuild/bpm tree --project fixtures/A\nbuild/bpm
 ${block('build/bpm diff --from fixtures/B --to fixtures/C\nbuild/bpm why helper --project fixtures/C')}
 <p>Look for the grant on report → helper. The parent app has a separate edge to report. Read <a href="/capabilities/">Capabilities</a> and <a href="/compatibility/">Compatibility</a>, then explore ${example ? item(example) : '<a href="/packages/">packages</a>'}.</p>`,
 )
+const filters = {
+  state: ['Inspection', 'complete', 'partial'],
+  deps: ['Dependencies', 'none', 'direct', 'indirect'],
+  caps: ['Requests', 'filesystem', 'network', 'empty', 'unknown'],
+  check: ['Tests', 'passed', 'failed', 'timeout', 'skipped', 'unavailable', 'infrastructure', 'unknown'],
+}
+const selects = Object.entries(filters)
+  .map(
+    ([key, [label, ...values]]) =>
+      `<label>${label} <select name="${key}"><option value="">All</option>${values.map((v) => '<option>' + v + '</option>').join('')}</select></label>`,
+  )
+  .join('')
+function attributes(p) {
+  if (!study) return ''
+  const caps = p.caps?.split(',') ?? []
+  const check = study.current.find((c) => c.name === p.name)?.test ?? 'unavailable'
+  return `data-state="${esc(p.status)}" data-deps="${p.direct.length ? 'direct' : 'none'}${p.transitive ? ' indirect' : ''}" data-caps="${!p.caps ? 'unknown' : p.caps === '[]' ? 'empty' : ''} ${caps.includes('.Fs') ? 'filesystem' : ''} ${caps.includes('.Net') ? 'network' : ''}" data-check="${check}"`
+}
 article(
   '/packages/',
   'Packages',
-  `<p>${snapshot}</p><form class="filter" action="/packages/"><label for="q">Filter packages</label><input id="q" name="q" type="search" autocomplete="off"><a href="/packages/" id="clear">Clear</a></form>
+  `<p>${snapshot}</p><form class="filter" action="/packages/"><label for="q">Filter packages</label><input id="q" name="q" type="search" autocomplete="off">${study ? selects : ''}<a href="/packages/" id="clear">Clear</a></form>
 <p role="status" id="count">${rows.length} results</p><p id="empty" ${rows.length ? 'hidden' : ''}>No matching packages. Try a shorter search.</p>
-<div class="rows">${rows.map((p) => `<a href="${url(p)}"><span>${esc(p.name)}</span><small>${esc(p.status)} →</small></a>`).join('')}</div>`,
+<div class="rows">${rows.map((p) => `<a ${attributes(p)} href="${url(p)}"><span>${esc(p.name)}</span><small>${esc(p.status)} →</small></a>`).join('')}</div>`,
   label,
 )
-const byId = new Map(rows.map((p) => [p.id, p]))
+
 const list = (ids) =>
   ids === undefined ? 'Unknown' : ids.length ? ids.map((id) => item(byId.get(id))).join(', ') : 'None'
 const caps = (s) => (s === '[]' ? 'Explicitly empty' : esc(s || 'Unknown'))
 for (const p of rows) {
   const visited = new Set([p.id, ...(p.direct ?? [])])
   const pending = [...(p.direct ?? [])]
-  for (const id of pending) {
-    for (const child of byId.get(id).direct ?? [])
-      if (!visited.has(child)) {
-        visited.add(child)
-        pending.push(child)
-      }
-  }
-  const indirect = p.direct && !data.partial ? pending.slice(p.direct.length) : undefined
+  if (!study)
+    for (const id of pending) {
+      for (const child of byId.get(id).direct ?? [])
+        if (!visited.has(child)) {
+          visited.add(child)
+          pending.push(child)
+        }
+    }
+  const indirect = study
+    ? data.launch.findings.records.find((w) => w.id === p.id).paths.map((path) => path.at(-1))
+    : p.direct && !data.partial
+      ? pending.slice(p.direct.length)
+      : undefined
   const grants = (p.declarations ?? [])
     .filter((d) => d.caps || d.ffi)
     .map((d) => `<li>${esc(d.name)} (${esc(d.kind)}) — ${caps(d.caps)}${d.ffi ? ', allow_ffi' : ''}</li>`)
@@ -155,8 +199,8 @@ for (const p of rows) {
     p.name,
     `<p>${data.demo ? 'Illustrative monitor record. No measured outcome or revision.' : `${date} · ${esc(p.status)}<br>Revision <code>${esc(revision)}</code>`}</p>
   <h2>Dependencies</h2><p>Direct — ${list(p.direct)}</p><p>Transitive only — ${list(indirect)}</p>
-  <h2>Declared access</h2><p>Requests — ${caps(p.caps)}</p>${grants ? '<ul>' + grants + '</ul>' : ''}
-  <h2>Evidence</h2><p>${p.comparable > 0 ? esc(p.comparison) + ' · ' + p.agreed + ' of ' + p.comparable + ' comparable fields agree.' : 'Independent comparison unavailable.'} ${!p.caps ? 'Capability requests are unknown.' : ''} Runtime access and compiler compatibility remain unknown.</p>
+  <h2>Declared access</h2><p>Requests — ${caps(p.caps)}</p>${study ? '<p>Explicit grants and FFI permissions</p>' : ''}${grants ? '<ul>' + grants + '</ul>' : study ? '<p>No explicit edge grants recorded.</p>' : ''}
+  <h2>Evidence</h2><p>${p.comparable > 0 ? esc(p.comparison) + ' · ' + p.agreed + ' of ' + p.comparable + ' comparable fields agree.' : 'Independent comparison unavailable.'} ${!p.caps ? 'Capability requests are unknown.' : ''} Runtime access remains unknown.</p>${study ? study.detail(p) : ''}
   <p><a href="/research/">Survey method</a> · <a href="/packages/">All packages</a></p>`,
     label,
   )
@@ -164,25 +208,29 @@ for (const p of rows) {
 article(
   '/capabilities/',
   'Capabilities',
-  `<h2>Demo · app → markdown → fs</h2><p>The fs helper requests filesystem access (.Fs). The amber lamp means that request needs review. Only a grant on markdown → fs can authorize that edge. The app must separately allow the access needed by markdown.</p>
+  `${study?.capabilities ?? ''}<h2>Demo · app → markdown → fs</h2><p>The fs helper requests filesystem access (.Fs). The amber lamp means that request needs review. Only a grant on markdown → fs can authorize that edge. The app must separately allow the access needed by markdown.</p>
 <p>A declared request, a caller’s grant and observed runtime behavior answer different questions. An omitted field leaves a gap.</p><a href="/">Try the monitor →</a>`,
 )
 article(
   '/compatibility/',
   'Compatibility',
-  `<p>Compare the same package revision, inputs and hardware target under two identified toolchains. A build failure prevents a test run. A test failure requires a test that ran. An unavailable worker or missing report leaves the outcome unknown.</p><h2>Current evidence</h2><p>No paired toolchain results are available for this population. <a href="/pulse/">Check survey coverage</a>.</p>`,
+  study
+    ? study.compatibility + study.method
+    : `<p>Compare the same package revision, inputs and hardware target under two identified toolchains. A build failure prevents a test run. A test failure requires a test that ran. An unavailable worker or missing report leaves the outcome unknown.</p><h2>Current evidence</h2><p>No paired toolchain results are available for this population. <a href="/pulse/">Check survey coverage</a>.</p>`,
 )
 article(
   '/pulse/',
   'Pulse',
-  `<p>${snapshot}</p><h2>Inspection coverage</h2><p>${summary ? `${summary.complete} of ${summary.eligible} complete. ${summary.partial} partial. Native comparisons cover ${summary.compared} records.` : 'Coverage is unavailable.'}</p>
+  study
+    ? study.provenance + study.coverage + study.method
+    : `<p>${snapshot}</p><h2>Inspection coverage</h2><p>${summary ? `${summary.complete} of ${summary.eligible} complete. ${summary.partial} partial. Native comparisons cover ${summary.compared} records.` : 'Coverage is unavailable.'}</p>
 <p>This static snapshot has no matching Pulse reports. An older observation may be stale. Use the report timestamp to decide when to retest.</p><a href="/compatibility/">Read compatibility results →</a>`,
   label,
 )
 article(
   '/research/',
-  'Complete Blood Count',
-  `<p>BPM is an independent Moist Research project for <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/ducks/bloodwork">Bloodwork</a> contributes research examples and workloads.</p>
+  'Research',
+  `${study?.studies ?? ''}<p>BPM is an independent Moist Research project for <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/ducks/bloodwork">Bloodwork</a> contributes research examples and workloads.</p>
 <h2>Survey method</h2><p>${snapshot}</p><p>The first-party survey freezes the package inventory from one Blood checkout and checks it against the package guide. Native comparisons cover package names, regular dependencies and explicit capability requests. Missing declarations stay unknown.</p>
 <p>Examples, tests and separately authored projects stay outside the headline. These observations cannot establish ecosystem-wide coverage or runtime safety.</p><a href="/packages/">Explore the records →</a>`,
   'Moist Research',

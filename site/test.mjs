@@ -46,6 +46,21 @@ for (const engine of [chromium, firefox]) {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width))
       }
     }
+    // At 200% browser zoom a 1440px window has a 720 CSS pixel layout viewport.
+    const zoom = await browser.newPage({
+      viewport: { width: 720, height: 512 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+    })
+    await zoom.goto(base)
+    await zoom.evaluate(() => document.fonts.ready)
+    assert(await zoom.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const original = await zoom.locator('output').textContent()
+    await zoom.locator('.fault').tap()
+    assert.notEqual(await zoom.locator('output').textContent(), original)
+    await zoom.locator('.cmd').tap()
+    await zoom.locator('.speed').tap()
+    await zoom.close()
     await exercise(browser, page, base)
     assert.deepEqual(issues, [])
     console.log(engine.name(), 'screenshots passed')

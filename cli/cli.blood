@@ -25,10 +25,10 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   fetch --index FILE --release NAME@VERSION --cache DIR --objects DIR
   install --index FILE --release NAME@VERSION --cache DIR --output NEW
   evict --index FILE --release NAME@VERSION --cache DIR
-  survey plan|run --source DIR --profile PROFILE [--output NEW]
-  survey show|report|validate DIR • survey explain DIR ID
+  survey plan|run --source DIR --profile PROFILE [--output NEW] [--bpm-revision SHA]
+  survey show|findings|report|validate DIR • survey explain DIR ID
   survey compare OLD NEW • survey export DIR --output NEW
-  survey generate --size N --shape chain|fan --output NEW
+  survey generate --size N --shape chain|fan|wide|diamond|cycle|isolated --output NEW
   equivalent --from LANGUAGE PACKAGE [--require FILE --evidence FILE]
              [--compiler SHA256] [--platform ID] [--max-age SECONDS]
   pulse --report FILE [--max-age SECONDS]

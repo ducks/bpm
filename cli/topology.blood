@@ -68,6 +68,11 @@ fn topology(inv: Inventory, mut xs: Vec<Reading>) -> Vec<Links> fails { Refusal 
     }
     for i in 0..n {
         xs[i].reverse = graph[i].incoming.len()
+        // A leaf, or a single edge to a leaf, has no indirect destinations.
+        if graph[i].out.is_empty() || (graph[i].out.len() == 1 && graph[graph[i].out[0]].out.is_empty()) {
+            xs[i].transitive = 0
+            continue
+        }
         let forward = reachable(graph,i,false)
         xs[i].transitive = forward.len()-graph[i].out.len()-(if graph[i].out.contains(i) { 0 } else { 1 })
         if graph[i].component != i || graph[i].incoming.is_empty() || forward.len() == 1 { continue }

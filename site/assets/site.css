@@ -505,7 +505,6 @@ hr {
   line-height: 1.14;
 }
 
-
 @media (max-width: 1060px) {
   .hero {
     grid-template-columns: 100%;
@@ -537,7 +536,7 @@ hr {
   color: var(--red);
   margin-right: 0.65em;
 }
-.clear .crt svg {
+.clear:not([data-mode='pulse']) .crt svg {
   transform: translateX(1%) scaleY(0.35);
   transform-origin: 50% 78%;
 }
@@ -706,5 +705,96 @@ html:not([data-theme]) .copy {
   }
   .moist {
     letter-spacing: 0;
+  }
+}
+
+.selector,
+.modes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.selector {
+  gap: 1em;
+  flex-wrap: wrap;
+  margin-top: 0.7em;
+  font-size: clamp(12px, 1.35cqw, 24px);
+}
+.modes button {
+  font: inherit;
+  text-transform: uppercase;
+  min-height: 44px;
+  padding: 0 0.56em;
+  border: 1px solid;
+}
+.modes button[aria-pressed='true'] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+.selector a {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 0.23em;
+}
+html:not([data-theme]) .modes button[aria-pressed='false'],
+html:not([data-theme]) .filter {
+  display: none;
+}
+.unit.clear[data-records] .fault:not([aria-pressed]):after {
+  display: none;
+}
+article .scroll {
+  overflow-x: auto;
+  margin: 1.25em 0;
+  max-width: 100%;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font: clamp(14px, 0.73em, 18px)/1.45 var(--technical);
+}
+caption {
+  text-align: left;
+  padding: 0.7em 0;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+th,
+td {
+  border-top: 1px solid var(--muted);
+  padding: 0.6em 0.7em 0.6em 0;
+  white-space: nowrap;
+}
+article table a,
+article li a {
+  text-decoration: underline;
+}
+.filter label {
+  display: grid;
+  gap: 0.3em;
+}
+.filter select {
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid;
+  padding: 0.45em;
+  font: inherit;
+  min-height: 44px;
+}
+.filter:has(select) {
+  font-size: 0.88em;
+}
+@media (max-width: 560px) {
+  .selector {
+    gap: 0.58em;
+    letter-spacing: 0;
+  }
+  .modes button {
+    padding: 0.4em;
+  }
+  .filter label {
+    width: 100%;
   }
 }

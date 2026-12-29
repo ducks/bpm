@@ -1,3 +1,4 @@
+import { evidence } from './evidence.mjs'
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -75,6 +76,7 @@ export function survey(dir, partial = false) {
       p.declarations = []
     }
   }
+  const launch = process.env.EVIDENCE ? evidence(process.env.EVIDENCE, dir, data, summary) : null
   rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const label = [partial ? 'Partial index' : '', synthetic ? 'Synthetic examples' : 'First-party survey']
     .filter(Boolean)
@@ -82,6 +84,7 @@ export function survey(dir, partial = false) {
   return {
     rows,
     summary,
+    launch,
     partial,
     synthetic,
     label,

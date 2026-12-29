@@ -37,7 +37,7 @@ fn requireNew(dir: str, source: str) needs { std.sys.Fs } fails { Refusal, std.s
 fn campaignAt(dir: str) -> Campaign needs { std.sys.Fs } fails { Refusal } {
     let raw = metadataFile("$dir/inventory.json",4194304)?
     let c: Campaign = std.json.decode(raw) catch { std.json.Bad { .. } => fail Refusal { code: "invalid-inventory" } }
-    if c.inventory.schema != 1 || c.inventory.roots.len() > 1500 || std.json.encode(c) != raw ||
+    if c.inventory.schema != 1 || c.inventory.roots.len() > rootLimit(c.inventory.profile) || std.json.encode(c) != raw ||
         fingerprint(std.json.encode(c.inventory)) != c.seal { fail Refusal { code: "invalid-inventory" } }
     let ids: Map<str,bool> = Map.new()
     let count: u64 = 0
@@ -51,7 +51,8 @@ fn campaignAt(dir: str) -> Campaign needs { std.sys.Fs } fails { Refusal } {
 }
 
 fn measure(o: Options, c: Campaign) needs { std.sys.Fs, std.sys.Clock } fails { Refusal, std.sys.IoError } {
-    let take = numberOption(o,"--take",1500,1500)?
+    let limit = rootLimit(c.inventory.profile)
+    let take = numberOption(o,"--take",limit,limit)?
     let done: u64 = 0
     let spent: u64 = 0
     for root in c.inventory.roots {
@@ -252,6 +253,11 @@ fn survey(o: Options, mut r: Response) -> u8 needs { std.sys.Fs, std.sys.Clock }
         if !found { fail Refusal { code: "unknown-package" } }
         r.data.lines.push(std.json.encode(r.data.observation))
         return 0
+    }
+    if o.arg == "findings" {
+        let f = findings(s.readings,s.graph)?
+        r.data.lines.push(std.json.encode(f))
+        r.data.findings = .Some(move f)
     }
     r.data.survey = .Some(s.summary.clone())
     if o.arg == "report" { r.data.lines.push(lab(s)) }

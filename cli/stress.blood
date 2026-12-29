@@ -1,15 +1,23 @@
 namespace bpm
 
 fn generateSurvey(o: Options) needs { std.sys.Fs } fails { Refusal, std.sys.IoError } {
-    let n = numberOption(o,"--size",10,1000)?
     let shape = o.flags.get("--shape") ?? "chain"
-    if !"chain fan diamond cycle".split(" ").contains(shape) { fail Refusal { code: "invalid-shape" } }
+    let limit: u64 = if shape == "fan" || shape == "wide" { 10000 } else { 1000 }
+    let n = numberOption(o,"--size",10,limit)?
+    if !"chain fan wide diamond cycle isolated".split(" ").contains(shape) { fail Refusal { code: "invalid-shape" } }
     requireNew(o.output,"")?
     for i in 0..n {
         let dir = "${o.output}/p$i"
         std.sys.Fs.create_dir_mode(dir,448)?
         let deps = ""
-        if i+1 < n || shape == "cycle" {
+        if shape == "wide" {
+            if i == 0 {
+                for j in 1..n {
+                    if j > 1 { deps.push(", ") }
+                    deps.push("Dep { name: \"p$j\" }")
+                }
+            }
+        } else if shape != "isolated" && (i+1 < n || shape == "cycle") {
             let next = if shape == "fan" { n-1 } else { (i+1)%n }
             deps.push("Dep { name: \"p$next\" }")
             if shape == "diamond" && i+2 < n { deps.push(", Dep { name: \"p${i+2}\" }") }

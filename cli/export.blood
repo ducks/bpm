@@ -11,6 +11,7 @@ struct Site {
     source: str
     native: str
     inventory: str
+    @std.Json(omit_empty: true) bpm_revision: str = ""
     extractor: str
     observed: u64
     excluded: u64
@@ -34,14 +35,15 @@ struct Publication {
 
 fn checkedSite(site: Site) -> Study fails { Refusal } {
     let synthetic = site.population == "synthetic"
-    if site.schema != 1 || site.observed == 0 || !digestOk(site.inventory) || !digestOk(site.source) ||
+    if (site.bpm_revision != "" && !revision(site.bpm_revision)) || site.schema != 1 || site.observed == 0 || !digestOk(site.inventory) || !digestOk(site.source) ||
         (site.native != "" && !digestOk(site.native)) || (site.extractor != EXTRACTOR && !digestOk(site.extractor)) ||
         site.packages.is_empty() || site.packages.len() > 1000 || site.excluded > 1500 ||
         (synthetic && site.revision != "local") ||
         (!synthetic && (site.population != "first-party" || site.excluded != 70 || site.source != PIN_TREE || site.revision != UPSTREAM)) {
         fail Refusal { code: "unapproved-population" }
     }
-    let inv = Inventory { profile: site.population.clone(), revision: site.revision.clone(), source: site.source.clone(),
+    let inv = Inventory { bpm: if site.bpm_revision == "" { BASELINE } else { site.bpm_revision.clone() },
+        profile: site.population.clone(), revision: site.revision.clone(), source: site.source.clone(),
         native: site.native.clone(), extractor: site.extractor.clone(), eligible: site.packages.len(),
         limits: Limits { files: 20000, bytes: 536870912, depth: 32, edges: 20000, timeout_ms: 2000, output_bytes: 16777216 } }
     let ids: Vec<str> = []
@@ -143,6 +145,7 @@ fn exportSurvey(o: Options, s: Study) needs { std.sys.Fs } fails { Refusal, std.
     if inv.profile != (if synthetic { "stress" } else { "first-party" }) { fail Refusal { code: "profile-not-public" } }
     let site = Site { population: if synthetic { "synthetic" } else { "first-party" }, revision: inv.revision.clone(),
         source: inv.source.clone(), native: inv.native.clone(), inventory: s.campaign.seal.clone(), extractor: inv.extractor.clone(),
+        bpm_revision: if inv.bpm == BASELINE { "" } else { inv.bpm.clone() },
         observed: s.campaign.started, excluded: s.summary.excluded, packages: s.readings.clone() }
     let _ = checkedSite(site)?
     requireNew(o.output,o.before)?
