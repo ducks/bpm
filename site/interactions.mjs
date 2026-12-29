@@ -13,6 +13,9 @@ export async function links(base) {
       const path = '/' + file.replace(/index\.html$/, '')
       assert(text.includes('rel="canonical" href="https://bpm.getmoist.dev' + path + '"'), file)
     }
+    assert(text.includes('class="label moist" href="https://research.getmoist.dev/"'), file)
+    assert(/href="\/research\/"(?: aria-current="page")?>Research<\/a>/.test(text), file)
+    if (file === 'pulse/index.html') assert(text.includes('How Pulse checks a package'))
     const title = text.match(/<title>(.*?)<\/title>/)[1]
     assert(!titles.has(title), title)
     titles.add(title)
@@ -22,6 +25,7 @@ export async function links(base) {
         assert(text.includes('id="' + url.slice(1) + '"'))
         continue
       }
+      if (url === 'https://research.getmoist.dev/') continue
       if (url.startsWith('https://github.com/') || url.startsWith('https://bpm.getmoist.dev/')) continue
       assert(url.startsWith('/') && !url.startsWith('//'), url)
       paths.add(url)

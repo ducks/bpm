@@ -54,6 +54,7 @@ for (const name of ['site', 'survey', 'evidence']) {
     if (file.endsWith('.html')) {
       for (const [, url] of text.matchAll(/(?:href|src)="([^"]+)"/g)) {
         assert(
+          url === 'https://research.getmoist.dev/' ||
           /^(?:\/(?!\/)|#|https:\/\/(?:github\.com\/(?:ducks\/(?:bloodwork|bpm)|anomalyco\/blood)|bpm\.getmoist\.dev\/))/.test(
             url,
           ),

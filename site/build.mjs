@@ -53,6 +53,7 @@ const esc = (s) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
 if (process.env.PARTIAL === '1' && !source) throw Error('Partial mode requires SURVEY')
+const moist = 'https://research.getmoist.dev/'
 const repo = 'https://github.com/ducks/bpm'
 const arrow =
   '<svg class="ne" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14L14 2M3 2H14V13" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
@@ -78,9 +79,9 @@ ${path === '/404.html' ? '' : '<link rel="canonical" href="https://bpm.getmoist.
 <body><header><a aria-label="BPM home" href="/">${logo}BPM</a>
 <nav>${link('packages', 'Packages')}${link('pulse', 'Pulse')}${link('docs', 'Docs')}<a href="${repo}">GitHub ${arrow}</a></nav>
 <button class="theme" aria-label="Switch theme">
-<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><g class="day"><circle cx="16" cy="16" r="8"/><path d="M16 1v4m0 22v4M1 16h4m22 0h4M5 5l3 3m16 16 3 3M5 27l3-3M24 8l3-3"/></g><path class="night" d="M16 3a13 13 0 1 0 13 18A12 12 0 0 1 16 3Z"/></svg></button><a class="label moist" href="/research/">Moist Research</a></header>
+<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><g class="day"><circle cx="16" cy="16" r="8"/><path d="M16 1v4m0 22v4M1 16h4m22 0h4M5 5l3 3m16 16 3 3M5 27l3-3M24 8l3-3"/></g><path class="night" d="M16 3a13 13 0 1 0 13 18A12 12 0 0 1 16 3Z"/></svg></button><a class="label moist" href="${moist}">Moist Research</a></header>
 <main>${body}</main>
-<footer>${link('install', 'Installation')}${link('capabilities', 'Capabilities')}${link('compatibility', 'Compatibility')}${link('research', 'Research')}<span>Moist Research / BPM</span></footer>
+<footer>${link('install', 'Installation')}${link('capabilities', 'Capabilities')}${link('compatibility', 'Compatibility')}${link('research', 'Research')}<span><a href="${moist}">Moist Research</a> / BPM</span></footer>
 <div id="notice" role="status"></div><dialog><p>Select the command and copy it manually.</p><textarea readonly aria-label="Command"></textarea><form method="dialog"><button>Close</button></form></dialog></body></html>`,
   )
 }
@@ -114,12 +115,12 @@ page(
 <section class="inspection"><div class="bar">${study ? `<span>01 / ${summary.eligible} packages</span><a href="${countRoute}">First report ${arrow}</a>` : `<span>01　/ Package inspection</span><a href="/docs/">View docs ${arrow}</a>`}</div>
 <div class="feature">${tree}<div><h2>What changed?</h2><p>See which dependency requested access and who granted it.</p></div>${copy(diff, 'bpm diff')}</div></section>
 <section class="instructions"><h2 class="label">02　/ Monitor controls</h2>
-${screen.active ? '<p>In Pulse, the red switch selects the next package. Amber means its tests need review. Turn the left dial for the tree, requests and checks. The right dial only changes the sweep speed. Follow the package link for the dated record.</p>' : '<p>Verified Pulse checks are unavailable. This monitor shows the demo.</p>'}
+${screen.active ? '<p>Pulse tests packages across Blood versions. The monitor shows a saved result for each workspace. Use the red switch to select the next package. Amber means its tests need review. Turn the left dial for the tree, requests and checks. The right dial only changes the sweep speed. Follow the package link for the dated record.</p>' : '<p>Verified Pulse checks are unavailable. This monitor shows the demo.</p>'}
 <p>The demo abbreviates commands. The switch toggles a filesystem request. Amber means review is pending. Turn the left dial to change views and the right dial to set the sweep speed.</p>
 <div class="controls"><button data-for="fault">Toggle request</button><button data-for="cmd">Next view</button><button data-for="speed">Sweep speed</button></div>
 <p id="status" role="status">${screen.active ? 'Pulse · Observed snapshot' : 'Demo · Diff · Request pending · Paused'}</p>
 <p><a href="/capabilities/">How grants work →</a></p></section>
-<section class="instructions"><h2 class="label">03　/ Survey snapshot</h2><p>${snapshot}</p>${study ? `<p><a href="/packages/?state=complete">${summary.complete} complete</a> · <a href="/packages/?state=partial">${summary.partial} partial</a> · <a href="/capabilities/">${summary.requests} requests</a></p>` : ''}<a href="/pulse/">View coverage →</a></section>`,
+<section class="instructions"><h2 class="label">03　/ Survey snapshot</h2><p>${snapshot}</p>${study ? `<p><a href="/packages/?state=complete">${summary.complete} complete</a> · <a href="/packages/?state=partial">${summary.partial} partial</a> · <a href="/capabilities/">${summary.requests} requests</a></p>` : ''}<a href="/pulse/">How Pulse works →</a></section>`,
 )
 function article(route, title, content, tag = 'Blood package manager') {
   page(
@@ -221,19 +222,27 @@ article(
     ? study.compatibility + study.method
     : `<p>Compare the same package revision, inputs and hardware target under two identified toolchains. A build failure prevents a test run. A test failure requires a test that ran. An unavailable worker or missing report leaves the outcome unknown.</p><h2>Current evidence</h2><p>No paired toolchain results are available for this population. <a href="/pulse/">Check survey coverage</a>.</p>`,
 )
+const pulseIntro = `<p>Will your dependencies still work if you upgrade Blood? Pulse runs the same package revision through different versions of the Blood compiler and records where each one succeeds or fails.</p>
+<h2>How Pulse checks a package</h2>
+<p>For each compiler version, Pulse starts with the same source files in an isolated workspace without network access. It resolves dependencies, checks the code, lists the tests and runs them. A workspace includes the package and its dependencies, so a failure can come from either.</p>
+<p>Suppose the older compiler passes every test but the newer one can’t load a dependency. Pulse records where the check stopped and marks the tests as skipped. If the worker times out, the result stays unknown. Only tests that ran can count as failures.</p>
+<h2>Reading the monitor</h2>
+<p>The <a href="/">homepage monitor</a> shows a dated snapshot. The speed dial changes only the animation. In Pulse mode, use the red switch to cycle through workspaces and open a package record to inspect the result.</p>
+<p>Use <a href="/compatibility/">Compatibility</a> to compare compiler versions side by side. You can also review a saved Pulse CLI report offline with <code>bpm upgrade --preview --report report.json</code>. The preview leaves your toolchain unchanged.</p>
+<h2>What we tested</h2>`
 article(
   '/pulse/',
   'Pulse',
-  study
+  pulseIntro + (study
     ? study.provenance + study.coverage + study.method
     : `<p>${snapshot}</p><h2>Inspection coverage</h2><p>${summary ? `${summary.complete} of ${summary.eligible} complete. ${summary.partial} partial. Native comparisons cover ${summary.compared} records.` : 'Coverage is unavailable.'}</p>
-<p>This static snapshot has no matching Pulse reports. An older observation may be stale. Use the report timestamp to decide when to retest.</p><a href="/compatibility/">Read compatibility results →</a>`,
+<p>This static snapshot has no matching Pulse reports. An older observation may be stale. Use the report timestamp to decide when to retest.</p><a href="/compatibility/">Read compatibility results →</a>`),
   label,
 )
 article(
   '/research/',
   'Research',
-  `${study?.studies ?? ''}<p>BPM is an independent Moist Research project for <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/ducks/bloodwork">Bloodwork</a> contributes research examples and workloads.</p>
+  `${study?.studies ?? ''}<p>BPM is an independent <a href="${moist}">Moist Research</a> project for <a href="https://github.com/anomalyco/blood">Blood</a>. <a href="https://github.com/ducks/bloodwork">Bloodwork</a> contributes research examples and workloads.</p>
 <h2>Survey method</h2><p>${snapshot}</p><p>The first-party survey freezes the package inventory from one Blood checkout and checks it against the package guide. Native comparisons cover package names, regular dependencies and explicit capability requests. Missing declarations stay unknown.</p>
 <p>Examples, tests and separately authored projects stay outside the headline. These observations cannot establish ecosystem-wide coverage or runtime safety.</p><a href="/packages/">Explore the records →</a>`,
   'Moist Research',
