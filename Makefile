@@ -5,6 +5,7 @@ export BLOOD_CACHE_DIR ?= $(HOME)/.cache/bpm/blood
 export BPM_BLOOD ?= $(shell command -v blood)
 .PHONY: help build release test test-integration check fmt-check demo doctor circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean
 help:
+	@echo "site site-preview site-test site-overlay"
 	@echo "survey-plan survey-smoke survey-first-party survey-dogfood survey-stress survey-report survey-export survey-validate survey-test survey-integration"
 	@echo 'make build release doctor test test-integration check fmt-check demo circulation ci dist docker-build docker-test pulse-test pulse-provision pulse-demo clean'
 build: build/bpm
@@ -89,3 +90,16 @@ survey-integration: build
 	bash scripts/count-native.sh "$(BLOOD_ARCHIVE)" "$(RUN).native"
 	NATIVE="$(RUN).native" bash scripts/count-campaign.sh "$(RUN)"
 	jq -e '.data.survey | .compared==.eligible and .agreed==.comparable' "$(RUN)/summary.json"
+
+# The static renderer needs only Node. Full survey imports also use the native validator.
+.PHONY: site site-preview site-test site-overlay
+site: $(if $(if $(filter undefined,$(origin SURVEY)),$(wildcard dist/survey),$(SURVEY)),build)
+	bash site/render.sh
+site-preview: site
+	node site/server.mjs
+site-test: build
+	bash site/check-data.sh
+	bash site/render.sh
+	node site/test.mjs
+site-overlay:
+	bash site/overlay.sh "$(REFERENCE)"

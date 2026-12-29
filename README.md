@@ -172,3 +172,7 @@ build/bpm survey explain build/survey-smoke report
 ```
 
 For a full measurement supply BLOOD_SRC and the matching BLOOD_ARCHIVE to make survey-integration. Use new run and export directories. Exit 3 carries usable partial results. The CLI never builds surveyed code. Live compatibility tests use the separate opt-in Pulse workflow.
+
+## Bedside Monitor
+
+Run `make site-preview SURVEY=` with Node 24 to try the static site at http://127.0.0.1:8080/ with example packages. In the development shell with Node available, run `make site SURVEY=dist/survey` to build dist/site from a validated Blood Count export. See site/README.md for refresh, browser checks and hosting.

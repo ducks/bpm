@@ -47,3 +47,7 @@ Report supported subsets, known incompatibilities, untested properties and the s
 ## Milestone 6 — Complete Blood Count
 
 Local implementation and baseline in docs/blood-count.md. Survey freezes a manifest inventory, compares optional native observations and produces a validated local website export. The baseline covers the pinned first-party catalog. No publication, historical trend or community-wide coverage claim.
+
+## Milestone 7 — Bedside Monitor
+
+Implemented locally in site/. The static site pairs a reversible monitor demo with a separate dated Blood Count catalog. See site/README.md for build and verification. Publication and DNS remain with the owner.
