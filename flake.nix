@@ -11,7 +11,7 @@
         version = "20261228";
         src = p.lib.cleanSourceWith {
           src = ./.;
-          filter = path: type: !(builtins.elem (baseNameOf path) [ ".work" "build" "dist" "result" ".git" "docs" ".github" "README.md" "ROADMAP.md" "CONTRIBUTING.md" "AGENTS.md" ]);
+          filter = path: type: !(builtins.elem (baseNameOf path) [ "site" ".work" "build" "dist" "result" ".git" "docs" ".github" "README.md" "ROADMAP.md" "CONTRIBUTING.md" "AGENTS.md" ]);
         };
         nativeBuildInputs = tools;
         buildPhase = ''
