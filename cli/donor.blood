@@ -1,0 +1,258 @@
+namespace bpm
+
+@derive(std.Json, Eq)
+struct Scope {
+    language: str
+    package: str
+    revision: str
+    original: str
+    adapter: str
+    operation: str
+    domain: str
+    errors: str
+    platform: str
+    compiler: str
+    contract: str
+    suite: str
+}
+
+@derive(std.Json)
+struct RequiredCase {
+    id: str
+    property: str
+    stdin: str
+    expected: Outcome
+}
+
+@derive(std.Json)
+struct TargetPin {
+    name: str
+    target: str
+    manifest: str
+}
+
+@derive(std.Json)
+struct Requirements {
+    schema: u64
+    scope: Scope
+    evidence: str
+    required: Vec<RequiredCase>
+    targets: Vec<TargetPin>
+    untested: Vec<str>
+}
+
+@derive(std.Json, Eq)
+struct Outcome {
+    code: u64
+    stdout: str
+    stderr: str
+}
+
+@derive(std.Json)
+struct Comparison {
+    id: str
+    property: str
+    stdin: str
+    source: Outcome
+    target: Outcome
+}
+
+@derive(std.Json)
+struct DonorRun {
+    name: str
+    target: str
+    manifest: str
+    run: str
+    observed: u64
+    scope: Scope
+    cases: Vec<Comparison>
+}
+
+@derive(std.Json)
+struct Evidence {
+    schema: u64
+    producer: str
+    runs: Vec<DonorRun>
+}
+
+@derive(std.Json)
+struct Verdict {
+    name: str
+    target: str
+    manifest: str
+    producer: str
+    run: str
+    observed: u64
+    scope: Scope
+    decision: str = "retain"
+    supported: Vec<str> = []
+    incompatible: Vec<str> = []
+    untested: Vec<str> = []
+    next: str = ""
+}
+
+fn donorOptions(args: Vec<str>) -> Options fails { Bad } {
+    let o = Options { cmd: "equivalent" }
+    let i: u64 = 0
+    let started = false
+    while i < args.len() {
+        let k = args[i].clone()
+        i += 1
+        if k == "--help" || k == "-h" { return Options { cmd: "help" } }
+        if k == "--json" || k == "--offline" { continue }
+        if !started && k == "equivalent" { started = true; continue }
+        if !k.starts_with("-") && nameOk(k) && o.arg == "" { o.arg = k.clone(); continue }
+        if !"--from --require --evidence --compiler --platform --max-age".split(" ").contains(k) ||
+            o.flags.contains(k) || i == args.len() || args[i] == "" || args[i].starts_with("-") {
+            fail Bad { offset: i }
+        }
+        o.flags.insert(k.clone(),args[i].clone())
+        i += 1
+    }
+    if !slug(o.flags.get("--from") ?? "") || o.arg == "" ||
+        o.flags.contains("--require") != o.flags.contains("--evidence") { fail Bad { offset: i } }
+    o
+}
+
+fn validScope(s: Scope) -> bool {
+    slug(s.language) && nameOk(s.package) && revision(s.revision) &&
+        digestOk(s.original) && digestOk(s.adapter) && slug(s.operation) && slug(s.domain) &&
+        slug(s.errors) && nameOk(s.platform) && digestOk(s.compiler) && digestOk(s.contract) && digestOk(s.suite)
+}
+
+fn validRequirements(q: Requirements) -> bool {
+    if q.schema != 1 || !validScope(q.scope) || !digestOk(q.evidence) || q.required.is_empty() ||
+        q.required.len() > 128 || q.targets.is_empty() || q.targets.len() > 32 || q.untested.len() > 64 { return false }
+    let ids: Vec<str> = []
+    for c in q.required {
+        if !nameOk(c.id) || ids.contains(c.id) || !nameOk(c.property) || !digestOk(c.stdin) || !validOutcome(c.expected) { return false }
+        ids.push(c.id.clone())
+    }
+    let names: Vec<str> = []
+    for t in q.targets {
+        if !nameOk(t.name) || names.contains(t.name) || !digestOk(t.target) || !digestOk(t.manifest) { return false }
+        names.push(t.name.clone())
+    }
+    for k in q.untested { if !nameOk(k) { return false } }
+    true
+}
+
+fn validOutcome(x: Outcome) -> bool {
+    x.code <= 255 && digestOk(x.stdout) && digestOk(x.stderr)
+}
+
+fn validEvidence(e: Evidence, now: u64) -> bool {
+    if e.schema != 1 || !slug(e.producer) || e.runs.is_empty() || e.runs.len() > 32 { return false }
+    let names: Vec<str> = []
+    for run in e.runs {
+        if !nameOk(run.name) || names.contains(run.name) || !digestOk(run.target) || !digestOk(run.manifest) ||
+            !digestOk(run.run) || run.observed == 0 || run.observed > now || !validScope(run.scope) ||
+            run.cases.is_empty() || run.cases.len() > 128 { return false }
+        names.push(run.name.clone())
+        let ids: Vec<str> = []
+        for row in run.cases {
+            if !nameOk(row.id) || ids.contains(row.id) || !nameOk(row.property) || !digestOk(row.stdin) ||
+                !validOutcome(row.source) || !validOutcome(row.target) { return false }
+            ids.push(row.id.clone())
+        }
+    }
+    true
+}
+
+// Every required case must have a distinct witness in the same execution scope.
+fn assess(q: Requirements, run: DonorRun, producer: str, stale: bool) -> Verdict {
+    let v = Verdict { name: run.name.clone(), target: run.target.clone(), manifest: run.manifest.clone(),
+        run: run.run.clone(), observed: run.observed, scope: run.scope.clone(), producer: producer.clone(),
+        untested: q.untested.clone() }
+    let pinned = false
+    for t in q.targets {
+        if t.name == run.name && t.target == run.target && t.manifest == run.manifest { pinned = true }
+    }
+    if !pinned { v.next = "verify-target-revision" }
+    else if stale { v.next = "refresh-observations" }
+    else if q.scope.compiler != run.scope.compiler { v.next = "repeat-on-requested-compiler" }
+    else if q.scope.platform != run.scope.platform { v.next = "repeat-on-requested-platform" }
+    else if q.scope != run.scope { v.next = "verify-requested-scope" }
+    if v.next != "" {
+        for c in q.required { v.untested.push("${c.property}/${c.id}") }
+        return v
+    }
+    for c in q.required {
+        let found = false
+        let label = "${c.property}/${c.id}"
+        for row in run.cases {
+            if row.id != c.id || row.property != c.property || row.stdin != c.stdin { continue }
+            found = true
+            if row.source != c.expected { v.incompatible.push("$label/source-oracle") }
+            else if row.source == row.target { v.supported.push(label.clone()) }
+            else {
+                let field = if row.source.code != row.target.code { "exit" }
+                    else if row.source.stdout != row.target.stdout { "stdout" } else { "stderr" }
+                v.incompatible.push("$label/$field")
+            }
+        }
+        if !found {
+            v.untested.push(label.clone())
+            if v.next == "" { v.next = "compare $label" }
+        }
+    }
+    if !v.incompatible.is_empty() { v.next = "replay ${v.incompatible[0]}" }
+    else if v.next == "" && run.cases.len() != q.required.len() { v.next = "verify-case-set" }
+    else if v.next == "" {
+        v.decision = "verified-subset"
+        v.next = "confirm ${v.supported[0]} at caller boundary"
+    }
+    v
+}
+
+fn equivalent(o: Options, mut r: Response, now: u64) -> u8 needs { std.sys.Fs } {
+    let language = o.flags.get("--from") ?? ""
+    let age: Option<u64> = try std.num.parse_u64(o.flags.get("--max-age") ?? "604800")
+    let limit = age ?? 0
+    if limit == 0 || limit > 31536000 { return finish(mut r,2,"invalid-max-age") }
+    r.data.lines.push("$language ${o.arg} • retaining the original is always available")
+    if !o.flags.contains("--require") {
+        r.coverage.push("supply-reviewed-requirements-and-evidence")
+        return 3
+    }
+    let spec = metadataFile(o.flags.get("--require") ?? "",65536) catch {
+        Refusal { .. } => return finish(mut r,5,"requirements-unavailable")
+    }
+    let q: Requirements = std.json.decode(spec) catch {
+        std.json.Bad { .. } => return finish(mut r,4,"invalid-requirements")
+    }
+    if !validRequirements(q) || std.json.encode(q) != spec { return finish(mut r,4,"invalid-requirements") }
+    if q.scope.language != language || q.scope.package != o.arg {
+        r.coverage.push("no-matching-contract")
+        return 3
+    }
+    q.scope.compiler = o.flags.get("--compiler") ?? q.scope.compiler.clone()
+    q.scope.platform = o.flags.get("--platform") ?? q.scope.platform.clone()
+    if !validScope(q.scope) { return finish(mut r,2,"invalid-environment") }
+    let raw = metadataFile(o.flags.get("--evidence") ?? "",1048576) catch {
+        Refusal { .. } => return finish(mut r,5,"evidence-unavailable")
+    }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(raw)
+    if std.enc.hex_32(std.crypto.sha256(bytes.view_of())) != q.evidence { return finish(mut r,4,"evidence-pin-mismatch") }
+    let e: Evidence = std.json.decode(raw) catch {
+        std.json.Bad { .. } => return finish(mut r,4,"invalid-donor-evidence")
+    }
+    if !validEvidence(e,now) || std.json.encode(e) != raw { return finish(mut r,4,"invalid-donor-evidence") }
+    r.data.lines.push("${q.scope.operation} • ${q.scope.domain} • ${q.scope.errors}")
+    let verified = false
+    for run in e.runs {
+        let v = assess(q,run,e.producer,now-run.observed > limit)
+        if v.decision == "verified-subset" { verified = true }
+        r.data.lines.push("${v.name} ${v.decision} • ${v.supported.len()}/${q.required.len()} cases • ${v.target}")
+        r.data.lines.push("  ${v.producer} ${v.observed} ${v.scope.platform} compiler=${v.scope.compiler}")
+        if !v.supported.is_empty() { r.data.lines.push("  matched ${std.text.join(v.supported,", ")}") }
+        if !v.incompatible.is_empty() { r.data.lines.push("  incompatible ${std.text.join(v.incompatible,", ")}") }
+        if !v.untested.is_empty() { r.data.lines.push("  untested ${std.text.join(v.untested,", ")}") }
+        r.data.lines.push("  next ${v.next}")
+        r.data.donors.push(move v)
+    }
+    if verified { return 0 }
+    r.coverage.push("retain-original")
+    3
+}

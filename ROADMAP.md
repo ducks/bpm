@@ -34,6 +34,8 @@ Add bpm pulse and an upgrade preview consuming cached observations. Include tool
 
 ## Milestone 5 — Universal Donor
 
+Implemented in the offline equivalent command. See docs/donor.md for the Bloodwork ranks example and evidence limits.
+
 Use portable evidence from rewrite-in-blood and Bloodwork to search for replacements by behavior. Add commands such as bpm equivalent --from rust serde_json and bpm equivalent --from python requests. Match operations, input domains, error behavior, platform, target revision and evidence freshness. Package name similarity is only a discovery hint.
 
 Report supported subsets, known incompatibilities, untested properties and the smallest useful verification step. Permit retaining the original. Keep cross-project data optional and support offline, schema-validated imports. Never execute commands embedded in imported evidence.
