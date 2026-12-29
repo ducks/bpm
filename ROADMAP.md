@@ -55,3 +55,11 @@ Implemented locally in site/. The static site pairs a reversible monitor demo wi
 ## Milestone 8 — First Pulse
 
 Local release rehearsal, independent library observations, graph witnesses, dated comparisons and separate synthetic stress reports. See docs/first-pulse.md. Compiler comparisons remain conditional on matching identities and test inputs.
+
+## Milestone 9 — Public launch and reliability
+
+HTTPS is enforced on bpm.getmoist.dev and the HTTP redirect has been verified. All four pinned workspaces passed on Blood 0.0.23. The compatibility table verifies the reviewed 0.0.22 identity pair and retains the git workspace load failure. The original evidence replayed successfully. The refreshed local candidate passed the release checks.
+
+**Exit test** — The homepage and research report load with certificate verification enabled. All four Blood 0.0.23 workspaces discover and execute their full suites. The previous compiler's unresolved symbols block its affected suite. The exporter rejects changes to the discovered tests and a replay from the same observations produces identical public data. Publishing refreshed results remains a separate owner action.
+
+See [the verification record](docs/first-pulse.md#milestone-9-verification).

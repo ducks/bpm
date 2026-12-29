@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, existsSync, lstatSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { checkSuite } from './suite.mjs'
 import { pins, selections, versions, shapes } from '../../site/evidence.mjs'
 
 const [run, dest] = process.argv.slice(2)
@@ -121,6 +122,7 @@ function observation(sample, v) {
     passed: null,
     failed: null,
   }
+  let discovery
   for (const phase of ['version', 'resolution', 'check', 'discovery', 'test']) {
     const prefix = path + phase
     if (!existsSync(join(run, prefix + '.rc'))) break
@@ -150,6 +152,8 @@ function observation(sample, v) {
       assert.equal(result.source.path, 'pkg/' + name)
     }
     if (phase === 'check' && !rc) assert(result.packages.includes(name))
+    if (phase === 'discovery') discovery = result
+    if (phase === 'test' && result.executed > 0) checkSuite(discovery, result)
     if (['discovery', 'test'].includes(phase) && result.compiler_hash) {
       if (rec.testCompiler) assert.equal(result.compiler_hash, rec.testCompiler)
       rec.testCompiler = result.compiler_hash

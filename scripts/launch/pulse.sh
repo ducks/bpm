@@ -6,7 +6,7 @@ archive=${BLOOD_ARCHIVE:?pinned archive}
 echo "c60354962c04f70e8a442c07977edf244d5383e2d626469df023f9e4fc55b4f9  $archive" | sha256sum -c -
 mkdir "$out"
 printf '%s\n' lz4 git walk tui lz4 >"$out/selection"
-export PHASE_SECONDS=${PHASE_SECONDS:-45}
+export PHASE_SECONDS=${PHASE_SECONDS:-150}
 echo "$PHASE_SECONDS" >"$out/limit"
 tree() { (cd "$1"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); }
 run() {
@@ -15,7 +15,7 @@ run() {
     local f="$base/$phase"
     date +%s >"$f.time"
     printf '%q ' bash scripts/launch/worker.sh "$src" "$v" "$pkg" "$@" >"$f.cmd"
-    (ulimit -f 4096; bash scripts/launch/worker.sh "$src" "$v" "$pkg" "$@") >"$f.json" 2>"$f.err" || rc=$?
+    (ulimit -f 4096; PULSE_IMAGE=$(cat "$base/image") bash scripts/launch/worker.sh "$src" "$v" "$pkg" "$@") >"$f.json" 2>"$f.err" || rc=$?
     echo "$rc" >"$f.rc"
     echo "$pkg $v $phase $rc"
     [[ $rc == 0 ]] && jq -e '.ok == true' "$f.json" >/dev/null
@@ -28,7 +28,7 @@ for sample in lz4 git walk tui lz4-repeat; do
     case $pkg in
         lz4|walk) paths=("pkg/$pkg");;
         git) paths=(pkg/git pkg/diff pkg/walk pkg/verify);;
-        tui) paths=(pkg/tui pkg/terminal pkg/ansi pkg/ui/doc pkg/ui/tokens pkg/fuzzy);;
+        tui) paths=(pkg/tui pkg/terminal pkg/ansi pkg/ui/doc pkg/ui/tokens pkg/fuzzy std/rt/term_exit);;
     esac
     # Preserve the upstream paths and the declared regular and test dependencies.
     tar xzf "$archive" --strip-components=1 -C "$src" "${paths[@]/#/blood-f3fc22cb0beab5bef698feaf274a7d472deb61af/}"

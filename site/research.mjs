@@ -31,7 +31,7 @@ export function research(data, item, article, block) {
         c.discovery + (c.listed === null ? '' : ' · ' + c.listed),
         c.test,
         c.executed === null ? 'Unknown' : c.passed + ' / ' + c.executed,
-        c.testCompiler === null ? 'No test identity' : verified(c) ? 'Matched' : 'Unverified',
+        c.testCompiler === null ? 'No test identity' : verified(c) ? 'Verified' : 'Unverified',
       ]),
     )
   const notes = `<p>The unit is a library workspace including its dependencies. Worker outcomes apply to that entire workspace. Check means compiler checking, with compilation exercised by native tests. No standalone binary or separate runtime probe was attempted. Tests can fail in a dependency or because a fixture is missing.</p>
@@ -163,7 +163,7 @@ export function research(data, item, article, block) {
       'Moist Research',
     )
   }
-  const mismatch = checks.some((c) => c.testCompiler && c.compiler !== c.testCompiler)
+  const splitIdentity = checks.some((c) => c.version === '0.0.22' && c.testCompiler)
   const repeat = pulse?.repeat.filter(
     (c) =>
       verified(c) &&
@@ -223,8 +223,8 @@ export function research(data, item, article, block) {
     compatibility: checks.length
       ? matrix(checks) +
         notes +
-        (mismatch
-          ? '<p>Blood 0.0.22 reported different compiler hashes in version and test output. Its rows are unverified. No regression claim follows from this comparison.</p>'
+        (splitIdentity
+          ? '<p>Blood 0.0.22 can report different hashes for the version command and test runner. Verification requires the exact worker image and both reviewed hashes. Unverified results cannot establish a regression.</p>'
           : '')
       : '<p>Paired observations unavailable.</p>',
     capabilities: `<p>${t.requests} regular requests and ${t.grants} individual grants across ${t.edges} regular edges. ${f.filesystem} of ${t.eligible} packages request .Fs, ${f.network} request .Net and ${t.eligible - t.comparable + 2 * t.compared} have unknown requests.</p><p>Follow ${item(named('git'))} → ${item(named('walk'))} to see the .Fs and .Env grant. Observed runtime access remains unknown.</p>${method}`,

@@ -4,6 +4,31 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { evidence, verified } from '../site/evidence.mjs'
 import { display } from '../site/monitor.mjs'
+import { checkSuite } from '../scripts/launch/suite.mjs'
+
+const choices = ['one', 'two'].map((name, i) => ({ name, id: '7:' + i, cone: 'cone' + i }))
+const discovery = { head: 'workspace', compiler_hash: 'compiler', choices, listed: 2 }
+const result = { ...discovery, choices: [...choices].reverse() }
+checkSuite(discovery, result)
+for (const key of ['head', 'compiler_hash'])
+  assert.throws(() => checkSuite(discovery, { ...result, [key]: null }))
+for (const key of ['id', 'name', 'cone']) {
+  const changed = structuredClone(result)
+  changed.choices[0][key] = 'other'
+  assert.throws(() => checkSuite(discovery, changed))
+}
+
+const reviewed = {
+  version: '0.0.22',
+  discovery: 'passed',
+  image: 'sha256:1516641c063d31773af568624495c512f41967d723ec3e47a5d1339ad2910f7e',
+  compiler: '22a8a91f7d16010d38c96600c58017a2bd5356c6097681fe182effcb2eb664e8',
+  testCompiler: 'b214ed7c0065ab6acc4f2a07db1bf800a89e99ad08c1e0d5a4ab594fe6e64e59',
+}
+assert(verified(reviewed))
+for (const key of Object.keys(reviewed)) assert(!verified({ ...reviewed, [key]: 'unknown' }))
+assert(!verified({ ...reviewed, testCompiler: reviewed.compiler }))
+
 const root = process.argv[2],
   source = join(root, 'survey')
 const read = (p) => JSON.parse(readFileSync(p))
@@ -51,6 +76,9 @@ try {
     ...(original.pulse
       ? [
           (x) => (x.pulse.checks[0].input = 'f'.repeat(64)),
+          (x) => (x.pulse.checks[7].input = x.pulse.checks[6].input.startsWith('3691')
+            ? '6dd6fad48827338012fd34de0c854d078117bcf35f12aee15bfeca7f3a3a476f'
+            : '3691dca24cf415ee191bee4e4bc762f72fc4c4d323eef49e145992a00f767641'),
           (x) => (x.pulse.checks[0].name = 'not-a-package'),
           (x) => (x.pulse.checks[0].test = 'green'),
           (x) => (x.pulse.checks[0].failed = 5000),

@@ -40,6 +40,7 @@
       devShells.${system}.default = p.mkShell {
         packages = tools ++ [ p.git p.time ];
         PULSE_CLANG = "${p.clang}";
+        PULSE_GIT = "${p.git}";
         PULSE_CORE = "${p.coreutils}";
         PULSE_LIB = "${p.glibc}";
         BPM_BLOOD = "${blood}/bin/blood";

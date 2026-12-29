@@ -34,7 +34,7 @@ make launch-rehearsal
 
 The last two provisioning steps are optional. History provisioning checks scripts/launch/history.tsv against the complete first-parent log and downloads only locked archives. Pulse provisioning requires Docker and the existing Pulse dependencies. Review pulse/provision.sh before running it. Rehearsal never provisions workers or fetches project dependencies. Use PULSE=0 or PRESSURE=0 to omit those studies. Missing worker images leave checks unavailable. No simulated measurement fills an empty cell.
 
-CLI tests, sentinel checks and demo browser tests run first. The private stages then run serially. The default LAUNCH_SECONDS is 1800 for the combined research and release stages. ITEM_SECONDS is 90 for survey subprocesses, PHASE_SECONDS is 45 per worker phase and REPEATS is 5 after warm-up. SURVEY_TIME may specify the absolute GNU time binary. The script checks for 1.45 GB free and records disk, RAM, cores, stage exit status and private logs. Native pkg info probes receive a clean environment, offline settings, a verified archive and a 15 second process timeout. They do not execute package code. The inspection reader has separate byte, file, edge and time limits in docs/schema.md.
+CLI tests, sentinel checks and demo browser tests run first. The private stages then run serially. The default LAUNCH_SECONDS is 1800 for the combined research and release stages. ITEM_SECONDS is 90 for survey subprocesses, PHASE_SECONDS is 150 per worker phase and REPEATS is 5 after warm-up. SURVEY_TIME may specify the absolute GNU time binary. The script checks for 1.45 GB free and records disk, RAM, cores, stage exit status and private logs. Native pkg info probes receive a clean environment, offline settings, a verified archive and a 15 second process timeout. They do not execute package code. The inspection reader has separate byte, file, edge and time limits in docs/schema.md.
 
 ## Replay and refresh
 
@@ -91,9 +91,9 @@ I caught a reporting defect during the first replay. The export reconstructed th
 
 The existing Pulse runner expects an indexed release and worker plan. The upstream library cohort has no corresponding indexed releases. The library adapter uses the same pinned local Docker images and resource model. It copies only selected directories from the verified archive into disposable workspaces, retaining upstream relative paths. The selection is lz4 for a pure library, git for grants, walk for native access and tui for transitive dependencies. These four cover 4/116 first-party roots. Results include the regular and test dependencies in each workspace. Do not generalize this selection.
 
-Each phase starts a fresh container with no network, no project credentials, a read-only root and source, a non-root UID, dropped capabilities, no new privileges, 2 CPUs, 1 GiB memory, 96 PIDs and a 640 MiB scratch filesystem. Only the compiler, its Nix tool closure and selected inputs are mounted. The trusted probes run version, pkg info, check, test --list and test. Check is the compiler's library check. There was no standalone executable build, separate runtime probe or artifact byte comparison.
+In the original rehearsal each phase started a fresh container with no network, no project credentials, a read-only root and source, a non-root UID, dropped capabilities, no new privileges, 2 CPUs, 1 GiB memory, 96 PIDs and a 640 MiB scratch filesystem. Only the compiler, its Nix tool closure and selected inputs are mounted. The trusted probes run version, pkg info, check, test --list and test. Check is the compiler's library check. There was no standalone executable build, separate runtime probe or artifact byte comparison.
 
-Blood 0.0.23 checked all four workspaces. git discovery ended with exit 137, so its test outcome is unknown. The walk suite executed 113 tests and failed one involving FIFOs, symlinks and oversized files. A process returned a nonzero status. The cause has not been isolated. tui discovered 805 tests but exceeded the execution budget. For 0.0.22, git failed to load a symbol in verify's tests. The tui sample failed an audit in terminal that expects source outside the reduced workspace. The compiler hash reported by the 0.0.22 test runner differs from its version identity. Retain these observations as unverified and investigate before making any regression claim.
+Blood 0.0.23 checked all four workspaces. git discovery ended with exit 137, so its test outcome is unknown. The walk suite executed 113 tests and failed one involving FIFOs, symlinks and oversized files. A process returned a nonzero status. The cause has not been isolated. tui discovered 805 tests but exceeded the execution budget. For 0.0.22, git failed to load a symbol in verify's tests. The tui sample failed an audit in terminal that expects source outside the reduced workspace. The compiler hash reported by the 0.0.22 test runner differs from its version identity. These are the original observations. See the [follow-up](#milestone-9-verification) for the worker corrections and identity review.
 
 ### Self-inspection
 
@@ -171,3 +171,45 @@ A metadata-only candidate passed separately. An incomplete candidate and a chang
 ### Draft announcement • unsent
 
 We inspected 116 packages in one Blood revision. Blood’s own tooling agreed on all 345 fields we could compare. Three packages left capability requests unspecified. Follow a dependency from the monitor to its manifest, see where the evidence ends, and reproduce the inspection locally.
+
+## Milestone 9 verification
+
+On 2026-12-29, GitHub Pages confirmed valid DNS for bpm.getmoist.dev but served a certificate for *.github.io. Reattaching the existing custom domain triggered certificate issuance. HTTPS enforcement is enabled. Check the live endpoints without disabling certificate verification.
+
+```sh
+curl -fsSI http://bpm.getmoist.dev/
+curl -fsSI https://bpm.getmoist.dev/
+curl -fsSI https://bpm.getmoist.dev/research/complete-blood-count/
+```
+
+### Worker changes
+
+Run `make launch-pulse RUN=...` in a fresh Nix development shell with the pinned archive, provisioned images and an existing empty run directory. The library campaign retains the full workspace test selection and the original offline isolation. Each phase has 150 seconds by default, two CPUs, 3 GiB of memory and 1,200 MiB of scratch space. Scratch counts against memory. The indexed Rust worker keeps its own limits.
+
+- The walk FIFO test failed under the original worker. With only the global LD_LIBRARY_PATH override removed it passed. Nix subprocesses now use their own library paths.
+- Git discovery completed with the revised resource budget. The workspace's 42 failing parity tests needed the Git executable. Only this worker receives the pinned Git closure, mounted read-only.
+- The terminal audit in the tui workspace reads std/rt/term_exit relative to the repository root. The campaign extracts that directory from the same checked archive and starts all workers at /src. The new tui input digest differs from the first rehearsal. Replays accept either reviewed digest and reject mixed pairs.
+
+### Compiler identity
+
+The [0.0.22 driver](https://github.com/anomalyco/blood/blob/0d07ddcf89721ce27cff19f8a346029fc0f28937/compiler/drive/cli.blood) distinguishes the binary identity used for version output from the stabilized image used by K2 queries. The [test runner](https://github.com/anomalyco/blood/blob/0d07ddcf89721ce27cff19f8a346029fc0f28937/compiler/drive/test_run/exec/run.blood) emits the query identity. Both release archives matched the SHA-256 pins in pulse/provision.sh. Copying /blood from stopped containers and comparing it to the corresponding release archive member gave identical SHA-256 digests.
+
+| Blood | SHA-256 of /blood |
+| --- | --- |
+| 0.0.22 | `00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88` |
+| 0.0.23 | `94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654` |
+
+The compatibility table recognizes the exact reviewed 0.0.22 Docker image, version hash and test hash together. A different combination stays unverified. Each sample pins one image across phases. The export also compares the discovered and executed suite identities. This review does not establish a compiler regression.
+
+### Follow-up results
+
+The fresh x86_64 Linux campaign used the same Blood source revision as the first rehearsal. The local preview reuses the original Blood Count and pressure observations with their original timestamps.
+
+| Workspace | Blood 0.0.23 passed / executed | Blood 0.0.22 passed / executed |
+| --- | ---: | ---: |
+| lz4 | 42 / 42 | 42 / 42 |
+| git | 658 / 658 | Skipped after load failure |
+| walk | 113 / 113 | 113 / 113 |
+| tui | 805 / 805 | 805 / 805 |
+
+The counts include dependency tests, so summing rows would double-count some tests. Blood 0.0.22 could not load references to `std.tape.ShrinkCursor` in the pinned verify sources required by diff's tests. Keeping the same sources preserves the comparison. The git workspace therefore has no test verdict on that compiler.
