@@ -71,6 +71,7 @@ fn identify(src: SourceTree, owner: str, repo: str, rev: str) -> Release fails {
     let rows = parse(manifest,"Package") catch { Bad { .. } => fail Refusal { code: "unsupported-manifest" } }
     let top = rows[0].clone()
     if rows.len() != 1 || top.fields.contains("ffi") || top.fields.contains("test_caps") ||
+        top.fields.contains("batches") || top.fields.contains("unloaded") ||
         top.fields.contains("src") || top.fields.contains("toolchain") || field(top,"caps") == "" {
         fail Refusal { code: "requires-standalone-explicit-caps" }
     }

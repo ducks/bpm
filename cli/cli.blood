@@ -25,6 +25,10 @@ Usage: bpm COMMAND [--project PATH] [--json] [--offline]
   fetch --index FILE --release NAME@VERSION --cache DIR --objects DIR
   install --index FILE --release NAME@VERSION --cache DIR --output NEW
   evict --index FILE --release NAME@VERSION --cache DIR
+  survey plan|run --source DIR --profile PROFILE [--output NEW]
+  survey show|report|validate DIR • survey explain DIR ID
+  survey compare OLD NEW • survey export DIR --output NEW
+  survey generate --size N --shape chain|fan --output NEW
   equivalent --from LANGUAGE PACKAGE [--require FILE --evidence FILE]
              [--compiler SHA256] [--platform ID] [--max-age SECONDS]
   pulse --report FILE [--max-age SECONDS]
@@ -52,6 +56,7 @@ fn options(args: Vec<str>) -> Options fails { Bad } {
     for a in args {
         if a == "--help" || a == "-h" { return Options { cmd: "help" } }
         if a == "--json" || a == "--offline" { continue }
+        if a == "survey" { return surveyOptions(args)? }
         if a == "equivalent" { return donorOptions(args)? }
         if bankVerb(a,args.contains("--index")) { return bankOptions(args,a)? }
         if circulationVerb(a) || a == "pulse" || a == "upgrade" { return namedOptions(args,a)? }

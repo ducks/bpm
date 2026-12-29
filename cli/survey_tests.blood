@@ -1,0 +1,25 @@
+namespace bpm
+
+test "survey inventory distinguishes nested examples and real packages" {
+    assert population("first-party","pkg/ui/examples") == "example-test"
+    assert population("first-party","pkg/abi/export_tests") == "example-test"
+    assert population("first-party","pkg/bsqlite/oracle/acid") == "example-test"
+    assert population("first-party","pkg/tls/io") == "first-party"
+    assert population("dogfood","pkg/myapp") == "dogfood"
+    assert fraction(0,0) == "unavailable (0/0)"
+    assert fraction(113,116) == "113/116 (97.4%)"
+}
+
+test "inventory and output totals keep failed attempts in the denominator" {
+    let limits = Limits { files: 50, bytes: 50000, edges: 20, depth: 20, timeout_ms: 1, output_bytes: 4096 }
+    let inv = Inventory { profile: "stress", revision: "local", extractor: EXTRACTOR, limits: move limits }
+    let xs: Vec<Reading> = []
+    for status in "complete partial failed unsupported timed-out not-attempted".split(" ") {
+        inv.roots.push(Root { id: status.clone(), dir: status.clone(), group: "stress", digest: "" })
+        xs.push(Reading { id: status.clone(), digest: "", status: status.clone(), caps: "[]" })
+        inv.eligible += 1
+    }
+    let t = totals(inv,xs)
+    assert t.eligible == 6 && t.complete == 1 && t.partial == 1 && t.failed == 1 && t.unsupported == 1
+    assert t.timed_out == 1 && t.not_attempted == 1 && t.explicit_empty == 1 && t.compared == 0
+}

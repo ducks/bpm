@@ -48,3 +48,51 @@ Use canonical compact JSON in the field order in cli/donor.blood, with optional 
 - Scope contains language, package, revision (40 hex Git commit), original and adapter digests, operation, domain, errors, platform, compiler (compiler.sha256), contract and suite (identity.contract and identity.cases). Choose explicit stable operation, domain and error policy identifiers with the caller. An exact scope match is required.
 - Both case sets have 1–128 unique IDs. Each observed case has id, property, stdin digest, source and target. Each outcome contains code (normal exit 0–255), stdout and stderr digests. Never project timeouts or signals as normal exits. The expected outcome is independently specified. All three outcomes must agree. Removing a failed case from the requirements cannot turn a larger run into an accepted subset.
 - data.donors lists observed identities, decision, supported case labels, incompatible labels with the differing field, untested topics or missing witnesses, and a suggested next step. A verified-subset decision is limited to that complete test set. Exit 0 requires at least one such candidate. Exit 3 means retain all, 2 means invalid options, 4 invalid metadata or pin, and 5 unreadable input. A future observation is invalid.
+
+## Blood Count, survey schema 1
+
+The offline verbs accept --json and --offline. Only the external integration helper runs a trusted compiler. Survey plans and measurements use an explicit --source directory. The plan performs discovery and hashing, prints estimates and limits, and creates no run. --native DIR imports precomputed native info JSON named NAME.json. Use a trusted, immutable directory of observations. Records are advisory. They cannot authenticate a compiler invocation.
+
+```sh
+build/bpm survey plan --source fixtures/C --profile smoke
+build/bpm survey run --source fixtures/C --profile smoke --output build/sample --take 1
+build/bpm survey run --source fixtures/C --profile smoke --output build/sample --resume
+build/bpm survey show build/sample --json
+build/bpm survey explain build/sample helper
+build/bpm survey report build/sample
+build/bpm survey compare build/count/first build/count/repeat
+build/bpm survey export build/count/first --output dist/count-new
+build/bpm survey validate dist/count-new
+build/bpm survey generate --size 10 --shape diamond --output build/example
+build/bpm survey run --profile stress --source build/example --output build/example-run
+build/bpm survey export build/example-run --synthetic --output dist/example
+```
+
+A first partial run exits 3. Interrupt between items with Ctrl-C. Resume requires the identical inventory including source and native digests, limits, profile, --revision and --extractor. Completed attempts are immutable, including failures. A missing attempt contributes not-attempted. Use a new destination to repeat a failure. Atomic publication by same-filesystem hard link prevents a partial JSON payload from becoming a completed attempt. Keep inputs stationary, only use trusted output parents and avoid concurrent writers. A final snapshot hash check detects changed input. Discard the run if this check fails. No protection against an active directory swap is claimed.
+
+### Private records
+
+- inventory.json is a Campaign with started (Unix seconds), inventory and seal (BLAKE3 of canonical inventory JSON). Traversal skips .git and rejects links and special entries. Source identity hashes the ordered concatenation of each relative file path’s BLAKE3 hex and its file bytes’ SHA-256 hex. Empty directories contribute to the entry count. Limits and the catalog headings are included in the inventory seal. Roots store a BLAKE3 relative directory ID, directory, group and SHA-256 manifest digest. The group explains exclusions. A first-party scan selects pkg/** except the three designated example/test roots. Smoke, dogfood, stress and opt-in third-party select all roots in their supplied tree. Use separate input trees for unrelated workspaces. There is no ambient dependency resolution.
+- ID.json is an attempt. Its seal hashes the inventory seal, one LF and canonical reading JSON using BLAKE3. Direct adjacency, reverse counts and reachability are derived after loading all attempts. The CLI does not treat saved source directories as paths to reopen when reporting. Private reports and comparisons are for trusted locally generated runs only. Integrity checks detect accidental edits and cannot establish authorship.
+- The single reader processes up to 1,500 roots. Defaults are --files 20000 entries including directories, --bytes 536870912 total bytes, --depth 32 filesystem levels, --edges 10000 declarations, --output-bytes 16777216 aggregate attempt bytes and --timeout-ms 2000 per metadata inspection. Individual snapshot files are capped at 8 MiB and manifests at 64 KiB. The elapsed limit is cooperative and assessed after bounded local parsing. It cannot interrupt a stalled kernel read. Native integration probes have a separate hard process timeout. Traversal or aggregate budget exhaustion refuses the operation. It never silently samples the denominator. Files already recorded remain available for diagnosis.
+- Complete means this package’s manifest parsed, Package.caps was explicit, and its declared dependencies had unambiguous named targets in scope. The reader does not typecheck, prove effective permissions, interpret link flags or guarantee dependency installability. A malformed local lock is partial. No workspace-level grant inheritance or lock-based remote resolution is inferred. Third-party sources stay external. Test dependencies are recorded separately from regular reachability.
+- Dependency resolution matches .Path relative to the declaring directory against inventory entries only, or an unqualified name against a unique member. direct lists distinct regular target IDs. reverse counts unique direct parents, transitive counts other reachable identities excluding direct children and self, depth is longest component path in edges, and cycle marks cycle membership. Before depth calculation, mutual reachability is collapsed. Equal ranks follow inventory order. Path rankings are suppressed when there are cycles. A comparison requires the same extractor, policy, schema and platform. An unreadable endpoint yields unknown evidence.
+
+### Local website export
+
+The validated real snapshot is under dist/survey. The explicitly synthetic example is under dist/survey-synthetic. Neither directory is a deployment target. Links are relative. Fetch summary.json before loading the heavier records.
+
+| File | Fields and provenance |
+|---|---|
+| manifest.json | Study, schema, population, observation time and BLAKE3 seals of all other artifacts |
+| summary.json | Counts derived from the complete package array, including terminal status totals, excluded roots, comparable and agreed fields, elapsed_ns summed over manifest inspections |
+| packages.json | Population, source, revision, native digest, inventory seal, extractor, observed epoch seconds, excluded total and readings |
+| packages/ID.json | One identical reading selected by its 64-hex ID |
+| graph.json | Each node’s id and resolved regular direct target IDs |
+| capabilities.json | Package.caps, FFI presence and per-edge Dep declarations. Empty string is missing evidence, [] is an explicit empty list |
+| compatibility.json and changes.json | Null value with coverage and reason when there is no matched multi-toolchain cohort or comparable history |
+| methodology.md, schema.json and report.md | Short method, units, identifiers and rendered lab report |
+
+For each reading, caps and tests are Package.caps and Package.test_caps. ffi is presence of Package.ffi. Each declaration carries its deps, test_deps or grants field, target name or via sequence, source, path, caps, allow_ffi as ffi and allow_callbacks as callbacks. Count each cap on each edge. Compare name and sorted regular child names plus explicit caps against the matching native workspace path. Coverage is complete/eligible. Comparison coverage is compared/eligible. Agreement is agreed/comparable. The missing field count is three times eligible minus comparable. Zero denominators are unavailable. Missing records never establish zero authority.
+
+The publisher accepts the reviewed first-party source, revision and name/manifest allowlist only. The allowlist is SHA-256 over sorted ID, name and manifest digest triples separated by single spaces and terminated by LF. Re-review before adding another revision. Synthetic export requires stress and --synthetic with generated pN names. Other profiles are private. Publication rejects unapproved identities, paths, source URLs, callback names, free-form diagnostics, unknown caps and unresolved references. Validation rebuilds graph facts, totals, drill-downs, report and seals from canonical records and rejects extra files or byte differences. A completely rewritten self-consistent bundle is not a signed attestation. Keep the private inventory for independent review.
