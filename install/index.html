@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Installation · BPM</title>
+<link rel="canonical" href="https://bpm.getmoist.dev/install/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script>try{const t=localStorage.bpmTheme;if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch{}</script>
+<link rel="icon" href="/assets/mark.svg"><link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/GPD.css"><script defer src="/assets/site.js"></script></head>
+<body><header><a aria-label="BPM home" href="/"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="var(--red)"/><path d="M0 24H11L14 21L17 24H20L24 10L29 35L33 21L36 24H48" stroke="#fbf1c7" stroke-width="3" stroke-linejoin="round" fill="none"/></svg>BPM</a>
+<nav><a href="/packages/">Packages</a><a href="/pulse/">Pulse</a><a href="/docs/">Docs</a><a href="https://github.com/ducks/bpm">GitHub <svg class="ne" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14L14 2M3 2H14V13" fill="none" stroke="currentColor" stroke-width="2"/></svg></a></nav>
+<button class="theme" aria-label="Switch theme">
+<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><g class="day"><circle cx="16" cy="16" r="8"/><path d="M16 1v4m0 22v4M1 16h4m22 0h4M5 5l3 3m16 16 3 3M5 27l3-3M24 8l3-3"/></g><path class="night" d="M16 3a13 13 0 1 0 13 18A12 12 0 0 1 16 3Z"/></svg></button><a class="label moist" href="/research/">Moist Research</a></header>
+<main><article><div class="label">Blood package manager</div><h1>Installation</h1><p>Use x86_64 Linux with an x86-64-v3 CPU, Git and Nix. Enable nix-command and flakes. The first build may download pinned dependencies, including Blood 0.0.23.</p>
+<h2>Build from source</h2><div class="code"><pre>git clone https://github.com/ducks/bpm.git
+cd bpm
+nix build .
+./result/bin/bpm --version</pre><button class="copy" data-copy="git clone https://github.com/ducks/bpm.git
+cd bpm
+nix build .
+./result/bin/bpm --version" aria-label="Copy git clone https://github.com/ducks/bpm.git
+cd bpm
+nix build .
+./result/bin/bpm --version">Copy <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="6" width="12" height="16" rx="2"/><path d="M15 6V2H3V18H8"/></svg></button></div>
+<p>The version command prints a date-based build number. Keep the Nix closure available while using the binary.</p>
+<h2>Work in the development shell</h2><div class="code"><pre>nix develop
+make build
+build/bpm --version</pre><button class="copy" data-copy="nix develop
+make build
+build/bpm --version" aria-label="Copy nix develop
+make build
+build/bpm --version">Copy <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="6" width="12" height="16" rx="2"/><path d="M15 6V2H3V18H8"/></svg></button></div>
+<a href="/docs/">Inspect a dependency →</a></article></main>
+<footer><a href="/install/" aria-current="page">Installation</a><a href="/capabilities/">Capabilities</a><a href="/compatibility/">Compatibility</a><a href="/research/">Research</a><span>Moist Research / BPM</span></footer>
+<div id="notice" role="status"></div><dialog><p>Select the command and copy it manually.</p><textarea readonly aria-label="Command"></textarea><form method="dialog"><button>Close</button></form></dialog></body></html>
