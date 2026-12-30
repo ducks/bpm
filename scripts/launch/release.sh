@@ -6,6 +6,7 @@ mkdir -p dist/candidates
 candidate=$(mktemp -d dist/candidates/rc-XXXXXXXX)
 echo "Staging $candidate"
 bash scripts/launch/stage.sh "$r" "$candidate"
+bash site/analytics.sh "$candidate/site"
 node tests/launch.mjs "$candidate"
 RELEASE_SITE=$candidate/site node site/test.mjs
 GPD_FONTS=0 RELEASE_SITE=$candidate/site node site/test.mjs

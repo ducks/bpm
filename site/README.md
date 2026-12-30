@@ -73,3 +73,13 @@ The monitor artwork and interaction design come from the supplied Bedside Monito
 ## Research candidate
 
 Follow docs/first-pulse.md for the measured site. Use `make launch-preview` to serve dist/first-pulse/site. This selected snapshot is independent of dist/site. The launch build requires a sealed real inventory and its matching evidence bundle. With verified observations, Pulse opens first. The red switch advances packages and the left dial changes views. Demo preserves the reversible example separately. Without scripts the selected package and report remain ordinary links. The technical report, structured downloads and measurements are accessible from /research/.
+
+## Production analytics
+
+Launch releases install the pinned static GPD component before browser checks
+and checksums. The production origin is bpm.getmoist.dev. Filters stay local.
+Keep a fetched checkout of ducks/generalpurpose.design next to bpm or set
+GPD_REPO to its path. Git and Python 3.11+ are needed for offline assembly.
+For manual gh-pages exports run `bash site/analytics.sh dist/site` before
+publishing and keep the generated gpd-analytics.js with the HTML. Local and
+preview origins cannot activate tracking. See ducks/getmoist.dev docs/analytics.md.
